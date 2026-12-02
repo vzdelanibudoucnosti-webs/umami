@@ -5,7 +5,7 @@ import { getIpAddress } from './ip';
 const IP = '127.0.0.1';
 
 const isLocalhost = vi.mocked(await import('is-localhost-ip'));
-const maxmind = vi.mocked(await import('maxmind'));
+const maxmind = vi.mocked((await import('maxmind')).default);
 
 vi.mock('is-localhost-ip', () => ({
   default: vi.fn(),
@@ -18,7 +18,9 @@ vi.mock('maxmind', () => ({
 beforeEach(() => {
   vi.resetAllMocks();
 
+  delete globalThis['maxmind-asn'];
   delete process.env.CLIENT_IP_HEADER;
+  delete process.env.IGNORE_ASN;
   delete process.env.IGNORE_IP;
   delete process.env.SKIP_LOCATION_HEADERS;
 
@@ -87,7 +89,7 @@ test('getLocation: treats localhost check errors as non-local', async () => {
 
 test('getLocation: a missing geo database yields no location instead of throwing', async () => {
   isLocalhost.default.mockResolvedValue(false);
-  maxmind.default.open.mockRejectedValue(new Error('ENOENT: no such file or directory'));
+  maxmind.open.mockRejectedValue(new Error('ENOENT: no such file or directory'));
 
   // skipHeaders is what a server-side caller triggers by passing payload.ip
   await expect(getLocation('8.8.8.8', new Headers(), true)).resolves.toBeUndefined();
@@ -95,12 +97,12 @@ test('getLocation: a missing geo database yields no location instead of throwing
 
 test('getLocation: a missing geo database is only looked up once', async () => {
   isLocalhost.default.mockResolvedValue(false);
-  maxmind.default.open.mockRejectedValue(new Error('ENOENT: no such file or directory'));
+  maxmind.open.mockRejectedValue(new Error('ENOENT: no such file or directory'));
 
   await getLocation('8.8.8.8', new Headers(), true);
   await getLocation('8.8.4.4', new Headers(), true);
 
-  expect(maxmind.default.open).toHaveBeenCalledTimes(1);
+  expect(maxmind.open).toHaveBeenCalledTimes(1);
 });
 
 test('getLocation: provider headers still win over the database', async () => {
@@ -113,11 +115,39 @@ test('getLocation: provider headers still win over the database', async () => {
     region: undefined,
     city: null,
   });
-  expect(maxmind.default.open).not.toHaveBeenCalled();
+  expect(maxmind.open).not.toHaveBeenCalled();
 });
 
-test('hasBlockedIp: returns false for malformed client ip with cidr block', () => {
+test('hasBlockedIp: returns false for malformed client ip with cidr block', async () => {
   process.env.IGNORE_IP = '10.0.0.0/8';
 
-  expect(hasBlockedIp('not-an-ip')).toBe(false);
+  await expect(hasBlockedIp('not-an-ip')).resolves.toBe(false);
+});
+
+// Headless browser fleets rotate IPs within cloud ranges but keep the same ASN,
+// so blocking by ASN catches the whole fleet where IGNORE_IP ranges fall behind.
+test('hasBlockedIp: blocks clients on an ignored ASN', async () => {
+  process.env.IGNORE_ASN = '45102, AS132203';
+  maxmind.open.mockResolvedValue({
+    get: (ip: string) => ({ autonomous_system_number: ip === '43.156.0.1' ? 132203 : 15169 }),
+  } as any);
+
+  await expect(hasBlockedIp('43.156.0.1')).resolves.toBe(true);
+  await expect(hasBlockedIp('8.8.8.8')).resolves.toBe(false);
+});
+
+// The ASN database is only worth its memory for installs that opted in.
+test('hasBlockedIp: does not load the ASN database unless IGNORE_ASN is set', async () => {
+  await expect(hasBlockedIp('43.156.0.1')).resolves.toBe(false);
+
+  expect(maxmind.open).not.toHaveBeenCalled();
+});
+
+// A missing database must not take down collection for every visitor.
+test('hasBlockedIp: allows traffic when the ASN database cannot be loaded', async () => {
+  process.env.IGNORE_ASN = '132203';
+  maxmind.open.mockRejectedValue(new Error('ENOENT'));
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+
+  await expect(hasBlockedIp('43.156.0.1')).resolves.toBe(false);
 });
