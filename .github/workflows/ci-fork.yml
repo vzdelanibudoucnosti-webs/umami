@@ -9,6 +9,8 @@ on:
   workflow_dispatch:
 
 env:
+  # Required at startup since v3.5.0 (src/lib/app-secret.ts). A dummy is enough: nothing is signed.
+  APP_SECRET: "ci-app-secret-not-for-production"
   # Prisma only needs a parseable URL to generate the client; nothing connects.
   DATABASE_URL: "postgresql://user:pass@localhost:5432/dummy"
   SKIP_DB_CHECK: 1
@@ -26,9 +28,10 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      # Must match engines.pnpm in package.json, or install fails with ERR_PNPM_UNSUPPORTED_ENGINE.
       - uses: pnpm/action-setup@v4
         with:
-          version: 10.15.1
+          version: 12.3.4
           run_install: false
 
       - name: Use Node.js 22
@@ -39,7 +42,13 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      # The app imports packages/api-client and packages/mcp from their build output,
+      # so they are built before the tests, in the same order as upstream's ci.yml.
+      - run: pnpm build:packages
+
       - run: pnpm test
+
+      - run: pnpm test:packages
 
       - run: pnpm build
 
