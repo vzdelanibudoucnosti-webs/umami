@@ -115,7 +115,7 @@ hashuje session. Kontrolní metrika je **poměr sessions k pageviews**, ne mapa.
 
 | Proměnná | Poznámka |
 |---|---|
-| `BUILD_GEO` | **Nastavit na `1`, jakmile se začne posílat `payload.ip`.** |
+| `BUILD_GEO` | Ve Vercelu nastavená od 2026-09-09 (Production + Preview). Potřeba, jakmile se posílá `payload.ip`. |
 
 `scripts/build-geo.js:17`: *„Vercel environment detected. Skipping geo setup."* — na Vercelu
 se GeoLite2 **nestahuje**, pokud `BUILD_GEO` není nastavené.
@@ -136,6 +136,10 @@ se jednou zaloguje a událost se uloží bez geolokace.
 ale už není potřeba k tomu, aby to nespadlo. GeoLite2-City je 32 MB komprimovaně —
 při zapínání ověřit velikost build artefaktu proti limitu Vercel funkce.
 
+Od v3.5.0 stahuje `scripts/build-geo.js` při buildu navíc **GeoLite2-ASN** (bez
+`MAXMIND_LICENSE_KEY` z GitHub redistribuce). Je volitelná: když stažení selže, build jen
+zaloguje varování. Načte se až s `IGNORE_ASN` (viz Ostatní).
+
 Alternativy, které **nefungují**:
 
 - Přeposílat Vercel geo hlavičky ze serverové vrstvy — Vercel je na příchozím requestu
@@ -149,7 +153,11 @@ Alternativy, které **nefungují**:
 
 | Proměnná | Poznámka |
 |---|---|
-| `SALT_ROTATION` | Výchozí `month`. Ovlivňuje `sessionId = uuid(sourceId, ip, userAgent, salt)`. Změna rozseká historické session. |
+| `APP_SECRET` | **Povinná od v3.5.0**, bez ní instance nenaběhne (`src/lib/app-secret.ts`). Vstupuje do `secret()`, a tím do `uuid()` → `sessionId`. **Neměnit:** nová hodnota rozseká všechny session a odhlásí uživatele. |
+| `SALT_ROTATION` | Nastaveno `month`. Ovlivňuje `sessionId = uuid(sourceId, ip, userAgent, salt)`. Změna rozseká historické session. Od v3.5.0 bere `day`/`daily`, `week`/`weekly`, `month`/`monthly`; **jakýkoli jiný řetězec = pevná sůl bez rotace** (dřív spadl na měsíc). |
+| `ENABLE_CLIENT_SALT` | **Nenastavovat.** Od v3.5.0 by dovolila trackeru (`data-salt` nebo `data-salt-rotation`) přimíchat do soli vlastní hodnotu a session dál dělit. |
+| `IGNORE_ASN` | Volitelné, od v3.5.0. Čárkami oddělená čísla sítí (`45102, AS132203`), jejichž provoz se nezapisuje. Potřebuje GeoLite2-ASN z buildu (viz Geolokace). |
+| `FEATURE_FLAGS` | Nenastavené. Od v3.5.0 čárkami oddělený seznam experimentálních funkcí upstreamu. |
 | `DISABLE_BOT_CHECK` | **Nenastavovat.** Vypnulo by `isbot()` filtr v `route.ts:142`. |
 | `REMOVE_TRAILING_SLASH` | Volitelné. Root `/` se nikdy nestripuje. |
 | `SKIP_DB_CHECK` | Jen pro build bez živé databáze (CI). Ne v produkci. |
@@ -202,6 +210,18 @@ Fork drží vlastní commity (tracker, docs, `packages/analytics`), proto se ups
 - **Měření**: `/api/send`, `/stats.js` i `/script.js` zůstávají. `sessionId` od v3.4.0 bere
   i `distinctId`, prázdný ho ale nemění (`src/lib/crypto.test.ts`), takže session
   anonymních návštěv po nasazení nenavazují znovu.
+- **Prerender guard** hlídá od v3.5.1 test `src/tracker/prerender.test.ts` (jen ve forku,
+  vlastní soubor, aby ho merge nepřepsal). Upstreamový test `records LCP and FCP relative
+  to activation for a prerendered page` v `src/tracker/index.test.ts` má upravené pořadí:
+  navigační záznam přichází až po aktivaci, protože naše observery vznikají až po ní
+  (v prohlížeči ho doručí `buffered: true`).
+- **`src/lib/detect.ts`**: naše ochrana proti chybějící GeoLite2-City (`MAXMIND_UNAVAILABLE`)
+  žije vedle upstreamového ASN readeru (`MAXMIND_ASN`). Při konfliktu zachovat obojí.
+- **CI forku** (`.github/workflows/ci-fork.yml`): verze pnpm musí odpovídat `engines.pnpm`
+  v `package.json`, jinak install spadne na `ERR_PNPM_UNSUPPORTED_ENGINE` (tak CI padalo
+  od merge v3.4.1 do v3.5.1). Před testy běží `pnpm build:packages` jako v upstreamovém `ci.yml`.
+- **Env před nasazením**: projít nové povinné proměnné v release notes. v3.5.0 vyžaduje
+  `APP_SECRET` (viz Ostatní).
 
 ---
 
