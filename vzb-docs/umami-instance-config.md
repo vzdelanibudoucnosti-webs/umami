@@ -142,6 +142,9 @@ zaloguje varování. Fork ji stahuje **i na Vercelu bez `BUILD_GEO`** (GeoLite2-
 ne) a `next.config.ts` (`outputFileTracingIncludes`) ji přibalí k funkcím `/api/send` a `/api/batch` (ta volá `/api/send` uvnitř).
 Potřebuje ji označování robotů podle sítě (viz Roboti) a `IGNORE_ASN`.
 
+**Stav k 18. 12. 2026:** produkční build `vzb-umami` stáhl GeoLite2-City i GeoLite2-ASN
+(„Saved geo database“ v build logu), takže `BUILD_GEO` je na projektu nastavené.
+
 Alternativy, které **nefungují**:
 
 - Přeposílat Vercel geo hlavičky ze serverové vrstvy — Vercel je na příchozím requestu
