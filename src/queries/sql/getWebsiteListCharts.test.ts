@@ -84,4 +84,19 @@ describe('getWebsiteListCharts', () => {
 
     expect(charts[websiteId]).toEqual({ values: [3, 4], total: 6 });
   });
+  test('leaves out events tagged as bots unless SHOW_BOT_TRAFFIC is set', async () => {
+    const range = {
+      startDate: new Date('2026-10-02T00:00:00.000Z'),
+      endDate: new Date('2026-10-02T23:59:59.999Z'),
+    };
+    rawQueryMock.mockResolvedValue([]);
+
+    await getWebsiteListCharts([websiteId], range);
+    expect(rawQueryMock.mock.calls[0][0]).toContain("coalesce(website_event.tag, '') != 'bot'");
+
+    process.env.SHOW_BOT_TRAFFIC = '1';
+    await getWebsiteListCharts([websiteId], range);
+    delete process.env.SHOW_BOT_TRAFFIC;
+    expect(rawQueryMock.mock.calls[1][0]).not.toContain('website_event.tag');
+  });
 });

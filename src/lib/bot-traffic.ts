@@ -4,12 +4,13 @@ import { getAsn } from '@/lib/detect';
 // Screen sizes that only headless browsers and crawler farms report.
 export const BOT_SCREENS = ['1600x1600', '1280x1200', '800x600'];
 
-// Visitors from these countries are never tagged for their language alone.
+// Visitors from these countries are never tagged for their language or network, so a local
+// parent on a VPN with a local exit stays visible.
 export const LOCAL_COUNTRIES = ['CZ', 'SK'];
 
 // Hosting and cloud networks that serve datacenters, not households. CDNs that also carry
-// consumer privacy relays (Cloudflare WARP, iCloud Private Relay via Akamai and Fastly) are
-// left out on purpose, so real visitors behind them stay visible.
+// consumer privacy relays (Cloudflare WARP, iCloud Private Relay via Akamai and Fastly) and
+// M247, the main network of consumer VPN exits, are left out on purpose.
 export const DEFAULT_BOT_ASNS = [
   16509, // Amazon
   14618, // Amazon
@@ -32,7 +33,6 @@ export const DEFAULT_BOT_ASNS = [
   51167, // Contabo
   60781, // Leaseweb
   28753, // Leaseweb
-  9009, // M247
 ];
 
 export interface BotSignals {
@@ -63,14 +63,11 @@ export function isBotTraffic(
     return true;
   }
 
-  if (
-    language?.toLowerCase().startsWith('zh') &&
-    !LOCAL_COUNTRIES.includes(country?.toUpperCase() ?? '')
-  ) {
-    return true;
+  if (LOCAL_COUNTRIES.includes(country?.toUpperCase() ?? '')) {
+    return false;
   }
 
-  return !!asn && botAsns.includes(asn);
+  return !!language?.toLowerCase().startsWith('zh') || (!!asn && botAsns.includes(asn));
 }
 
 export async function getBotTag(
@@ -87,7 +84,8 @@ export async function getBotTag(
     return BOT_TAG;
   }
 
-  const asn = botAsns.length ? await getAsn(ip) : undefined;
+  const isLocal = LOCAL_COUNTRIES.includes(signals.country?.toUpperCase() ?? '');
+  const asn = botAsns.length && !isLocal ? await getAsn(ip) : undefined;
 
   return asn && botAsns.includes(asn) ? BOT_TAG : undefined;
 }

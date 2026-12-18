@@ -139,7 +139,7 @@ při zapínání ověřit velikost build artefaktu proti limitu Vercel funkce.
 Od v3.5.0 stahuje `scripts/build-geo.js` při buildu navíc **GeoLite2-ASN** (bez
 `MAXMIND_LICENSE_KEY` z GitHub redistribuce, ~9 MB). Je volitelná: když stažení selže, build jen
 zaloguje varování. Fork ji stahuje **i na Vercelu bez `BUILD_GEO`** (GeoLite2-City tam dál
-ne) a `next.config.ts` (`outputFileTracingIncludes`) ji přibalí k funkci `/api/send`.
+ne) a `next.config.ts` (`outputFileTracingIncludes`) ji přibalí k funkcím `/api/send` a `/api/batch` (ta volá `/api/send` uvnitř).
 Potřebuje ji označování robotů podle sítě (viz Roboti) a `IGNORE_ASN`.
 
 Alternativy, které **nefungují**:
@@ -164,14 +164,19 @@ u page view, eventů i Web Vitals; tag z trackeru přepíše):
 |---|---|
 | obrazovka `1600x1600`, `1280x1200` nebo `800x600` | Headless prohlížeče a farmy. Za 18. 11. – 18. 12. 2026 na hlavním webu 201 návštěv (1600x1600 = 123 z Číny, Zhengzhou), z ČR jen 7 a všechny 800x600 anglicky. |
 | jazyk `zh*` a země mimo CZ a SK | 227 návštěv s náhodnými obrazovkami. Čínsky mluvící návštěvník z ČR zůstává. |
-| síť velkého cloudu (ASN) | Datacentra (AWS, Google Cloud, Azure, Hetzner, OVH, DigitalOcean, Alibaba, Tencent…), seznam `DEFAULT_BOT_ASNS`. **Záměrně bez** Cloudflare (13335), Akamai (36183) a Fastly (54113): přes ně chodí iCloud Private Relay a WARP, tedy skuteční lidé. |
+| síť velkého cloudu (ASN) a země mimo CZ a SK | Datacentra (AWS, Google Cloud, Azure, Hetzner, OVH, DigitalOcean, Alibaba, Tencent…), seznam `DEFAULT_BOT_ASNS`. **Záměrně bez** Cloudflare (13335), Akamai (36183) a Fastly (54113), přes které chodí iCloud Private Relay a WARP, a bez M247 (9009), hlavní sítě komerčních VPN. |
 
-Angličtina sama o sobě signál není: 231 návštěvníků z ČR má prohlížeč v angličtině.
+Návštěvy z ČR a SR se podle jazyka ani sítě neoznačují nikdy (rodič na VPN s českým
+výstupem zůstane vidět); platí pro ně jen pravidlo obrazovky. Angličtina sama o sobě signál
+není: 231 návštěvníků z ČR má prohlížeč v angličtině. Riziko, které zbývá: rodič z ČR na VPN
+s výstupem v cizině v síti cloudu. Data se neztratí, jen jsou skrytá (viz níž).
 
 **Výchozí skrytí** (`getQueryFilters` v `src/lib/request.ts`): každý dotaz na web bez
 filtru Tag dostane `Tag ≠ bot` (NULL-safe, takže události bez tagu zůstávají). Drží se
 i v režimu „kterýkoli filtr“ (`match=any`), nejde do OR s ostatními. Týká se dashboardu,
-reportů (funnely, cíle, cesty, retence), sdílených odkazů, API i MCP.
+reportů (funnely, cíle, cesty, retence), sdílených odkazů, API i MCP. Počet aktuálních
+návštěvníků (`getActiveVisitors`) a grafy v seznamu webů (`getWebsiteListCharts`) filtr
+nepoužívají, proto mají vlastní podmínku se stejným `SHOW_BOT_TRAFFIC`.
 
 **Jak vidět roboty nebo všechno** (filtr v UI, segment nebo parametr API):
 
@@ -216,8 +221,9 @@ Vrácení: `update analytics.website_event set tag = null where tag = 'bot';` (�
 dnes tagy z trackeru nepoužívá, `metrics?type=tag` vrací prázdno).
 
 **Při merge z upstreamu** hlídat: `getQueryFilters` (výchozí filtr), `getFilterQuery`
-v `src/lib/prisma.ts` a `src/lib/clickhouse.ts` (`hideBots` = vždy AND), `tag: botTag`
-v `/api/send`, `scripts/build-geo.js` (ASN i na Vercelu) a `outputFileTracingIncludes`.
+v `src/lib/prisma.ts` a `src/lib/clickhouse.ts` (`hideBots` = vždy AND), `botQuery`
+v `getActiveVisitors` a `getWebsiteListCharts`, `tag: botTag` v `/api/send`,
+`scripts/build-geo.js` (ASN i na Vercelu) a `outputFileTracingIncludes`.
 
 ---
 

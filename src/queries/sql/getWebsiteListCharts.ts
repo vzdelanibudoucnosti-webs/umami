@@ -1,7 +1,7 @@
 import { addDays, format, parseISO } from 'date-fns';
 import { formatInTimeZone } from 'date-fns-tz';
 import clickhouse from '@/lib/clickhouse';
-import { EVENT_TYPE } from '@/lib/constants';
+import { BOT_TAG, EVENT_TYPE } from '@/lib/constants';
 import { CLICKHOUSE, PRISMA, runQuery } from '@/lib/db';
 import prisma from '@/lib/prisma';
 
@@ -64,6 +64,9 @@ async function relationalQuery(
     eventType != null
       ? `and website_event.event_type = ${eventType}`
       : `and website_event.event_type NOT IN (${EVENT_TYPE.customEvent}, ${EVENT_TYPE.performance})`;
+  const botQuery = process.env.SHOW_BOT_TRAFFIC
+    ? ''
+    : `and coalesce(website_event.tag, '') != '${BOT_TAG}'`;
   const bucketSql =
     timezone.toLowerCase() === 'utc'
       ? `
@@ -95,6 +98,7 @@ async function relationalQuery(
       from website_event
       where website_event.website_id = any({{websiteIds}}::uuid[])
         ${eventTypeQuery}
+        ${botQuery}
         and website_event.created_at between {{startDate}} and {{endDate}}
     ) as events
     group by grouping sets (("websiteId", x), ("websiteId"))
