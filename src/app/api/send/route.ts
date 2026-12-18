@@ -1,4 +1,5 @@
 import { isbot } from 'isbot';
+import { getBotTag } from '@/lib/bot-traffic';
 import clickhouse from '@/lib/clickhouse';
 import { type CollectionCache, resolveIdentifiedSession } from '@/lib/collection-session';
 import { CACHE_TOKEN_TYPE, COLLECTION_TYPE, EVENT_TYPE, FIELD_LENGTH } from '@/lib/constants';
@@ -139,6 +140,11 @@ export async function POST(request: Request) {
       });
     }
 
+    const botTag =
+      type === COLLECTION_TYPE.event || type === COLLECTION_TYPE.performance
+        ? await getBotTag(ip, { screen, language, country })
+        : undefined;
+
     if (type === COLLECTION_TYPE.event) {
       const base = hostname ? `https://${hostname}` : 'https://localhost';
       const currentUrl = new URL(url, base);
@@ -234,7 +240,7 @@ export async function POST(request: Request) {
         // Events
         eventName: name,
         eventData: data,
-        tag,
+        tag: botTag ?? tag,
 
         // UTM
         utmSource,
@@ -300,6 +306,7 @@ export async function POST(request: Request) {
         urlPath,
         pageTitle: safeDecodeURIComponent(title),
         eventType: EVENT_TYPE.performance,
+        tag: botTag,
         browser,
         os,
         device,

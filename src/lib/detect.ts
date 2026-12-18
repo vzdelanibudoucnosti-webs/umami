@@ -179,12 +179,22 @@ function getAsnDb(): Promise<Reader<AsnResponse> | null> {
         process.env.GEOLITE_ASN_DB_PATH || path.resolve(process.cwd(), 'geo', 'GeoLite2-ASN.mmdb'),
       )
       .catch(e => {
-        console.error('IGNORE_ASN is set but the ASN database could not be loaded:', e);
+        console.error('The ASN database could not be loaded:', e);
         return null;
       });
   }
 
   return globalThis[MAXMIND_ASN];
+}
+
+export async function getAsn(clientIp: string): Promise<number | undefined> {
+  const ip = stripPort(clientIp || '');
+
+  if (!ipaddr.isValid(ip)) {
+    return undefined;
+  }
+
+  return (await getAsnDb())?.get(ip)?.autonomous_system_number || undefined;
 }
 
 async function hasIgnoredAsn(clientIp: string) {
@@ -194,13 +204,7 @@ async function hasIgnoredAsn(clientIp: string) {
     return false;
   }
 
-  const ip = stripPort(clientIp);
-
-  if (!ipaddr.isValid(ip)) {
-    return false;
-  }
-
-  const asn = (await getAsnDb())?.get(ip)?.autonomous_system_number;
+  const asn = await getAsn(clientIp);
 
   if (!asn) {
     return false;

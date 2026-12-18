@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 // Set a deterministic secret before anything reads it so that real crypto/jwt
 // helpers used by the route and by the test produce matching tokens.
@@ -8,7 +8,7 @@ import { isbot } from 'isbot';
 import clickhouse from '@/lib/clickhouse';
 import { CACHE_TOKEN_TYPE, EVENT_TYPE } from '@/lib/constants';
 import { getSalt, hash, secret, uuid } from '@/lib/crypto';
-import { getClientInfo, hasBlockedIp } from '@/lib/detect';
+import { getAsn, getClientInfo, hasBlockedIp } from '@/lib/detect';
 import { createToken, parseToken } from '@/lib/jwt';
 import { fetchWebsite } from '@/lib/load';
 import { parseRequest } from '@/lib/request';
@@ -25,6 +25,7 @@ import { POST } from './route';
 vi.mock('@/lib/clickhouse', () => ({ default: { enabled: false } }));
 
 vi.mock('@/lib/detect', () => ({
+  getAsn: vi.fn(),
   getClientInfo: vi.fn(),
   hasBlockedIp: vi.fn(),
 }));
@@ -53,6 +54,7 @@ vi.mock('isbot', () => ({
 const parseRequestMock = vi.mocked(parseRequest);
 const getClientInfoMock = vi.mocked(getClientInfo);
 const hasBlockedIpMock = vi.mocked(hasBlockedIp);
+const getAsnMock = vi.mocked(getAsn);
 const fetchWebsiteMock = vi.mocked(fetchWebsite);
 const isbotMock = vi.mocked(isbot);
 const createSessionMock = vi.mocked(createSession);
@@ -117,6 +119,7 @@ beforeEach(() => {
 
   isbotMock.mockReturnValue(false);
   hasBlockedIpMock.mockResolvedValue(false);
+  getAsnMock.mockResolvedValue(undefined);
   fetchWebsiteMock.mockResolvedValue({ id: WEBSITE_ID } as any);
   getClientInfoMock.mockResolvedValue({ ...defaultClientInfo } as any);
   createSessionMock.mockResolvedValue(undefined as any);
@@ -263,6 +266,68 @@ describe('bot detection gate', () => {
     await expect(response.json()).resolves.not.toEqual({ beep: 'boop' });
     expect(saveEventMock).toHaveBeenCalledTimes(1);
     expect(isbotMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('bot tagging', () => {
+  afterEach(() => {
+    delete process.env.DISABLE_BOT_TAGGING;
+  });
+
+  test('stores events from a headless screen with the bot tag', async () => {
+    await callPOST({
+      type: 'event',
+      payload: { website: WEBSITE_ID, url: '/', screen: '1600x1600', tag: 'campaign' },
+    });
+
+    expect(saveEventMock.mock.calls[0][0]).toMatchObject({ tag: 'bot', screen: '1600x1600' });
+  });
+
+  test('stores events from a cloud network with the bot tag', async () => {
+    getAsnMock.mockResolvedValue(16509);
+
+    await callPOST({ type: 'event', payload: { website: WEBSITE_ID, url: '/' } });
+
+    expect(getAsnMock).toHaveBeenCalledWith(defaultClientInfo.ip);
+    expect(saveEventMock.mock.calls[0][0]).toMatchObject({ tag: 'bot' });
+  });
+
+  test('keeps the tracker tag for ordinary visitors', async () => {
+    await callPOST({
+      type: 'event',
+      payload: { website: WEBSITE_ID, url: '/', screen: '1920x1080', tag: 'campaign' },
+    });
+
+    expect(saveEventMock.mock.calls[0][0]).toMatchObject({ tag: 'campaign' });
+  });
+
+  test('tags web vitals from a headless screen', async () => {
+    await callPOST({
+      type: 'performance',
+      payload: { website: WEBSITE_ID, url: '/', screen: '800x600', lcp: 1200 },
+    });
+
+    expect(saveEventMock.mock.calls[0][0]).toMatchObject({
+      eventType: EVENT_TYPE.performance,
+      tag: 'bot',
+    });
+  });
+
+  test('does not look up the network for identify calls', async () => {
+    await callPOST({ type: 'identify', payload: { website: WEBSITE_ID } });
+
+    expect(getAsnMock).not.toHaveBeenCalled();
+  });
+
+  test('DISABLE_BOT_TAGGING keeps the tracker tag', async () => {
+    process.env.DISABLE_BOT_TAGGING = '1';
+
+    await callPOST({
+      type: 'event',
+      payload: { website: WEBSITE_ID, url: '/', screen: '800x600', tag: 'campaign' },
+    });
+
+    expect(saveEventMock.mock.calls[0][0]).toMatchObject({ tag: 'campaign' });
   });
 });
 

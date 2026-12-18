@@ -1,7 +1,7 @@
 import { startOfMonth, subMonths } from 'date-fns';
 import { z } from 'zod';
 import { checkAuth } from '@/lib/auth';
-import { DEFAULT_PAGE_SIZE, FILTER_COLUMNS, OPERATORS } from '@/lib/constants';
+import { BOT_TAG, DEFAULT_PAGE_SIZE, FILTER_COLUMNS, OPERATORS } from '@/lib/constants';
 import {
   getAllowedUnits,
   getMinimumUnit,
@@ -124,6 +124,10 @@ export function getRequestFilters(query: Record<string, any>) {
   return result;
 }
 
+function hasTagFilter(filters: Record<string, any>) {
+  return Object.keys(filters).some(key => key.replace(/\d+$/, '') === 'tag');
+}
+
 export async function setWebsiteDate(websiteId: string, data: Record<string, any>) {
   const website = await fetchWebsite(websiteId);
   const cloudMode = !!process.env.CLOUD_MODE;
@@ -205,6 +209,10 @@ export async function getQueryFilters(
 
     if (resolvedParams.excludeBounce) {
       Object.assign(filters, { excludeBounce: true });
+    }
+
+    if (!process.env.SHOW_BOT_TRAFFIC && !hasTagFilter(filters)) {
+      Object.assign(filters, { tag: `${OPERATORS.notEquals}.${BOT_TAG}`, hideBots: true });
     }
   }
 

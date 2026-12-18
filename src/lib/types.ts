@@ -172,6 +172,7 @@ export interface FilterParams {
   cohort?: string;
   compare?: string;
   excludeBounce?: boolean;
+  hideBots?: boolean;
   match?: 'all' | 'any';
 }
 

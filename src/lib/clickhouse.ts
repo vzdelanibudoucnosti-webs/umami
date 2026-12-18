@@ -152,7 +152,10 @@ function getFilterQuery(filters: Record<string, any>, options: QueryOptions = {}
     }
 
     if (column) {
-      const isAlwaysAnd = name === 'eventType' || (isCohort && name === cohortActionName);
+      const isAlwaysAnd =
+        name === 'eventType' ||
+        (name === 'tag' && filters.hideBots) ||
+        (isCohort && name === cohortActionName);
 
       if (isAlwaysAnd) {
         andClauses.push(

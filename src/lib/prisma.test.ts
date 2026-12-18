@@ -133,6 +133,27 @@ describe('getFilterQuery null handling', () => {
   });
 });
 
+describe('getFilterQuery bot filter', () => {
+  test('keeps the default bot filter when other filters match any', () => {
+    const sql = prisma.getFilterQuery({
+      country: 'US',
+      browser: 'chrome',
+      tag: 'neq.bot',
+      hideBots: true,
+      match: 'any',
+    });
+
+    expect(sql).toContain("and coalesce(website_event.tag, '') != ALL({{tag}})");
+    expect(sql).not.toMatch(/or coalesce\(website_event\.tag/);
+  });
+
+  test('ORs an explicit tag filter when filters match any', () => {
+    const sql = prisma.getFilterQuery({ country: 'US', tag: 'eq.bot', match: 'any' });
+
+    expect(sql).toContain('or website_event.tag = ANY({{tag}})');
+  });
+});
+
 describe('getDateWeeklySQL timezone formatting', () => {
   test('falls back to UTC instead of producing invalid SQL when no timezone is given', () => {
     // Regression test: this used to interpolate `undefined` straight into `at time zone`.
