@@ -153,6 +153,8 @@ export const DATA_TYPE = {
   array: 5,
 } as const;
 
+export const BOT_TAG = 'bot';
+
 export const OPERATORS = {
   equals: 'eq',
   notEquals: 'neq',

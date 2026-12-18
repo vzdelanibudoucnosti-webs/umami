@@ -137,8 +137,10 @@ ale už není potřeba k tomu, aby to nespadlo. GeoLite2-City je 32 MB komprimov
 při zapínání ověřit velikost build artefaktu proti limitu Vercel funkce.
 
 Od v3.5.0 stahuje `scripts/build-geo.js` při buildu navíc **GeoLite2-ASN** (bez
-`MAXMIND_LICENSE_KEY` z GitHub redistribuce). Je volitelná: když stažení selže, build jen
-zaloguje varování. Načte se až s `IGNORE_ASN` (viz Ostatní).
+`MAXMIND_LICENSE_KEY` z GitHub redistribuce, ~9 MB). Je volitelná: když stažení selže, build jen
+zaloguje varování. Fork ji stahuje **i na Vercelu bez `BUILD_GEO`** (GeoLite2-City tam dál
+ne) a `next.config.ts` (`outputFileTracingIncludes`) ji přibalí k funkcím `/api/send` a `/api/batch` (ta volá `/api/send` uvnitř).
+Potřebuje ji označování robotů podle sítě (viz Roboti) a `IGNORE_ASN`.
 
 Alternativy, které **nefungují**:
 
@@ -149,6 +151,82 @@ Alternativy, které **nefungují**:
 
 ---
 
+## Roboti (tag `bot`)
+
+Od 18. 12. 2026 (jen ve forku). Roboti, které nepozná `isbot()` podle User-Agentu, se
+**zapisují dál**, ale jejich události dostanou tag `bot` a reporty je ve výchozím stavu
+skryjí. Platí pro všechny weby instance (hlavní web, hry, Ajťácká akademie).
+
+**Pravidla při příjmu** (`src/lib/bot-traffic.ts`, volá `src/app/api/send/route.ts`
+u page view, eventů i Web Vitals; tag z trackeru přepíše):
+
+| Pravidlo | Proč |
+|---|---|
+| obrazovka `1600x1600`, `1280x1200` nebo `800x600` | Headless prohlížeče a farmy. Za 18. 11. – 18. 12. 2026 na hlavním webu 201 návštěv (1600x1600 = 123 z Číny, Zhengzhou), z ČR jen 7 a všechny 800x600 anglicky. |
+| jazyk `zh*` a země mimo CZ a SK | 227 návštěv s náhodnými obrazovkami. Čínsky mluvící návštěvník z ČR zůstává. |
+| síť velkého cloudu (ASN) a země mimo CZ a SK | Datacentra (AWS, Google Cloud, Azure, Hetzner, OVH, DigitalOcean, Alibaba, Tencent…), seznam `DEFAULT_BOT_ASNS`. **Záměrně bez** Cloudflare (13335), Akamai (36183) a Fastly (54113), přes které chodí iCloud Private Relay a WARP, a bez M247 (9009), hlavní sítě komerčních VPN. |
+
+Návštěvy z ČR a SR se podle jazyka ani sítě neoznačují nikdy (rodič na VPN s českým
+výstupem zůstane vidět); platí pro ně jen pravidlo obrazovky. Angličtina sama o sobě signál
+není: 231 návštěvníků z ČR má prohlížeč v angličtině. Riziko, které zbývá: rodič z ČR na VPN
+s výstupem v cizině v síti cloudu. Data se neztratí, jen jsou skrytá (viz níž).
+
+**Výchozí skrytí** (`getQueryFilters` v `src/lib/request.ts`): každý dotaz na web bez
+filtru Tag dostane `Tag ≠ bot` (NULL-safe, takže události bez tagu zůstávají). Drží se
+i v režimu „kterýkoli filtr“ (`match=any`), nejde do OR s ostatními. Týká se dashboardu,
+reportů (funnely, cíle, cesty, retence), sdílených odkazů, API i MCP. Počet aktuálních
+návštěvníků (`getActiveVisitors`) a grafy v seznamu webů (`getWebsiteListCharts`) filtr
+nepoužívají, proto mají vlastní podmínku se stejným `SHOW_BOT_TRAFFIC`.
+
+**Jak vidět roboty nebo všechno** (filtr v UI, segment nebo parametr API):
+
+- jen roboti: filtr **Tag = `bot`** (hodnotu napiš ručně, v nabídce hodnot není, protože
+  i ta je filtrovaná);
+- všechno včetně robotů: jakýkoli jiný filtr na Tag, např. **Tag ≠ `x`**;
+- filtr Tag uložený v segmentu výchozí skrytí taky vypne.
+
+| Proměnná | Poznámka |
+|---|---|
+| `DISABLE_BOT_TAGGING` | Nenastavovat. Vypne označování při příjmu (výchozí skrytí dál platí pro už označená data). |
+| `SHOW_BOT_TRAFFIC` | Nenastavovat. Vypne výchozí skrytí v reportech, roboti se zase započítají. |
+| `BOT_ASN` | Nenastavené = výchozí seznam cloudů. Vlastní seznam čísel sítí oddělený čárkami (`16509, AS24940`) výchozí **nahradí**. Prázdná hodnota pravidlo podle sítě vypne. |
+
+**Zpětné označení historie.** Pravidla platí jen pro nové události. Starší data označí SQL
+níž (Supabase → SQL editor, schéma `analytics`); pouští ho Pavel. Pravidlo podle sítě zpětně
+nejde, IP adresy se neukládají. Ověřeno na lokální DB s migracemi forku.
+
+```sql
+-- 1) Náhled: kolik událostí a návštěv se na kterém webu označí
+select s.website_id,
+       count(*) as events,
+       count(distinct e.session_id) as sessions
+from analytics.website_event e
+join analytics.session s on s.session_id = e.session_id
+where coalesce(e.tag, '') <> 'bot'
+  and (s.screen in ('1600x1600', '1280x1200', '800x600')
+       or (lower(s.language) like 'zh%' and upper(coalesce(s.country, '')) not in ('CZ', 'SK')))
+group by s.website_id;
+
+-- 2) Označení (stejná pravidla jako při příjmu, bez sítí)
+update analytics.website_event e
+set tag = 'bot'
+from analytics.session s
+where s.session_id = e.session_id
+  and coalesce(e.tag, '') <> 'bot'
+  and (s.screen in ('1600x1600', '1280x1200', '800x600')
+       or (lower(s.language) like 'zh%' and upper(coalesce(s.country, '')) not in ('CZ', 'SK')));
+```
+
+Vrácení: `update analytics.website_event set tag = null where tag = 'bot';` (žádný web
+dnes tagy z trackeru nepoužívá, `metrics?type=tag` vrací prázdno).
+
+**Při merge z upstreamu** hlídat: `getQueryFilters` (výchozí filtr), `getFilterQuery`
+v `src/lib/prisma.ts` a `src/lib/clickhouse.ts` (`hideBots` = vždy AND), `botQuery`
+v `getActiveVisitors` a `getWebsiteListCharts`, `tag: botTag` v `/api/send`,
+`scripts/build-geo.js` (ASN i na Vercelu) a `outputFileTracingIncludes`.
+
+---
+
 ## Ostatní
 
 | Proměnná | Poznámka |
@@ -156,7 +234,7 @@ Alternativy, které **nefungují**:
 | `APP_SECRET` | **Povinná od v3.5.0**, bez ní instance nenaběhne (`src/lib/app-secret.ts`). Vstupuje do `secret()`, a tím do `uuid()` → `sessionId`. **Neměnit:** nová hodnota rozseká všechny session a odhlásí uživatele. |
 | `SALT_ROTATION` | Nastaveno `month`. Ovlivňuje `sessionId = uuid(sourceId, ip, userAgent, salt)`. Změna rozseká historické session. Od v3.5.0 bere `day`/`daily`, `week`/`weekly`, `month`/`monthly`; **jakýkoli jiný řetězec = pevná sůl bez rotace** (dřív spadl na měsíc). |
 | `ENABLE_CLIENT_SALT` | **Nenastavovat.** Od v3.5.0 by dovolila trackeru (`data-salt` nebo `data-salt-rotation`) přimíchat do soli vlastní hodnotu a session dál dělit. |
-| `IGNORE_ASN` | Volitelné, od v3.5.0. Čárkami oddělená čísla sítí (`45102, AS132203`), jejichž provoz se nezapisuje. Potřebuje GeoLite2-ASN z buildu (viz Geolokace). |
+| `IGNORE_ASN` | Volitelné, od v3.5.0. Čárkami oddělená čísla sítí (`45102, AS132203`), jejichž provoz se **vůbec nezapisuje**. Potřebuje GeoLite2-ASN z buildu (viz Geolokace). Pro roboty radši `BOT_ASN` (viz Roboti): data zůstanou. |
 | `FEATURE_FLAGS` | Nenastavené. Od v3.5.0 čárkami oddělený seznam experimentálních funkcí upstreamu. |
 | `DISABLE_BOT_CHECK` | **Nenastavovat.** Vypnulo by `isbot()` filtr v `route.ts:142`. |
 | `REMOVE_TRAILING_SLASH` | Volitelné. Root `/` se nikdy nestripuje. |

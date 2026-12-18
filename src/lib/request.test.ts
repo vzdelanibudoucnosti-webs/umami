@@ -1,4 +1,4 @@
-import { beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { checkAuth } from '@/lib/auth';
 import { fetchWebsite } from '@/lib/load';
 import { getWebsiteSegment } from '@/queries/prisma';
@@ -232,4 +232,58 @@ test('parseRequest allows ordinary sessions on every route', async () => {
   const { error } = await parseRequest(new Request('http://localhost/api/websites'));
 
   expect(error).toBeUndefined();
+});
+
+describe('bot traffic', () => {
+  const range = {
+    startAt: String(+new Date('2026-09-01T00:00:00.000Z')),
+    endAt: String(+new Date('2026-09-02T00:00:00.000Z')),
+  };
+
+  afterEach(() => {
+    delete process.env.SHOW_BOT_TRAFFIC;
+  });
+
+  test('hides events tagged as bots by default', async () => {
+    const filters = await getQueryFilters(range, 'website-1');
+
+    expect(filters.tag).toBe('neq.bot');
+    expect(filters.hideBots).toBe(true);
+  });
+
+  test.each([
+    ['shows only bots', { tag: 'eq.bot' }, 'eq.bot'],
+    ['shows everything for any other tag filter', { tag: 'neq.none' }, 'neq.none'],
+    ['keeps a numbered tag filter', { tag1: 'eq.bot' }, undefined],
+  ])('an explicit tag filter %s', async (_label, params, tag) => {
+    const filters = await getQueryFilters({ ...range, ...params }, 'website-1');
+
+    expect(filters.tag).toBe(tag);
+    expect(filters.hideBots).toBeUndefined();
+  });
+
+  test('a tag filter from a saved segment replaces the default', async () => {
+    getWebsiteSegmentMock.mockResolvedValue({
+      parameters: { filters: [{ name: 'tag', operator: 'eq', value: 'bot' }] },
+    } as any);
+
+    const filters = await getQueryFilters({ ...range, segment: 'segment-1' }, 'website-1');
+
+    expect(filters.tag).toBe('eq.bot');
+    expect(filters.hideBots).toBeUndefined();
+  });
+
+  test('SHOW_BOT_TRAFFIC turns the default off', async () => {
+    process.env.SHOW_BOT_TRAFFIC = '1';
+
+    const filters = await getQueryFilters(range, 'website-1');
+
+    expect(filters.tag).toBeUndefined();
+  });
+
+  test('is not added outside website queries', async () => {
+    const filters = await getQueryFilters({});
+
+    expect(filters.tag).toBeUndefined();
+  });
 });

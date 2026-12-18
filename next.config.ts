@@ -224,6 +224,10 @@ export default withNextIntl({
   },
   basePath,
   output: isVercel ? undefined : 'standalone',
+  outputFileTracingIncludes: {
+    '/api/send': ['./geo/GeoLite2-ASN.mmdb'],
+    '/api/batch': ['./geo/GeoLite2-ASN.mmdb'],
+  },
   typescript: {
     ignoreBuildErrors: true,
   },

@@ -1,5 +1,6 @@
 import { subMinutes } from 'date-fns';
 import clickhouse from '@/lib/clickhouse';
+import { BOT_TAG } from '@/lib/constants';
 import { CLICKHOUSE, PRISMA, runQuery } from '@/lib/db';
 import prisma from '@/lib/prisma';
 import type { ActiveVisitors } from '@/lib/types';
@@ -18,6 +19,7 @@ export async function getActiveVisitors(
 async function relationalQuery(websiteId: string) {
   const { rawQuery } = prisma;
   const startDate = subMinutes(new Date(), 5);
+  const botQuery = process.env.SHOW_BOT_TRAFFIC ? '' : `and coalesce(tag, '') != '${BOT_TAG}'`;
 
   const result = await rawQuery(
     `
@@ -25,6 +27,7 @@ async function relationalQuery(websiteId: string) {
     from website_event
     where website_id = {{websiteId::uuid}}
     and created_at >= {{startDate}}
+    ${botQuery}
     `,
     { websiteId, startDate },
     FUNCTION_NAME,
@@ -36,6 +39,7 @@ async function relationalQuery(websiteId: string) {
 async function clickhouseQuery(websiteId: string): Promise<ActiveVisitors | null> {
   const { rawQuery } = clickhouse;
   const startDate = subMinutes(new Date(), 5);
+  const botQuery = process.env.SHOW_BOT_TRAFFIC ? '' : `and tag != '${BOT_TAG}'`;
 
   const result = await rawQuery(
     `
@@ -44,6 +48,7 @@ async function clickhouseQuery(websiteId: string): Promise<ActiveVisitors | null
     from website_event
     where website_id = {websiteId:UUID}
       and created_at >= {startDate:DateTime64}
+      ${botQuery}
     `,
     { websiteId, startDate },
     FUNCTION_NAME,
