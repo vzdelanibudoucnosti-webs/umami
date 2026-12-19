@@ -154,25 +154,48 @@ Alternativy, které **nefungují**:
 
 ---
 
-## Roboti (tag `bot`)
+## Roboti a AI agenti (tagy `bot` a `ai-agent`)
 
-Od 18. 12. 2026 (jen ve forku). Roboti, které nepozná `isbot()` podle User-Agentu, se
-**zapisují dál**, ale jejich události dostanou tag `bot` a reporty je ve výchozím stavu
-skryjí. Platí pro všechny weby instance (hlavní web, hry, Ajťácká akademie).
+Od 18. 12. 2026, klasifikátor s důvody od 19. 12. 2026 (jen ve forku). Nic se nezahazuje:
+každá návštěva se zapíše a dostane nejvýš jeden tag. `bot` reporty ve výchozím stavu skryjí,
+`ai-agent` je vidět a počítá se jako návštěva. Platí pro všechny weby instance. Rešerše,
+demo a důvody návrhu: `vzb-docs/bot-detection-plan.md`.
 
-**Pravidla při příjmu** (`src/lib/bot-traffic.ts`, volá `src/app/api/send/route.ts`
-u page view, eventů i Web Vitals; tag z trackeru přepíše):
+**Jedno místo:** `src/lib/bot-traffic.ts` drží seznamy, pořadí pravidel i čtení env
+proměnných. `/api/send` zavolá `classifyTraffic()` u každého page view, eventu i Web Vitals
+a výsledný tag přepíše tag z trackeru. Rozhoduje první pravidlo, které sedí:
 
-| Pravidlo | Proč |
-|---|---|
-| obrazovka `1600x1600`, `1280x1200` nebo `800x600` | Headless prohlížeče a farmy. Za 18. 11. – 18. 12. 2026 na hlavním webu 201 návštěv (1600x1600 = 123 z Číny, Zhengzhou), z ČR jen 7 a všechny 800x600 anglicky. |
-| jazyk `zh*` a země mimo CZ a SK | 227 návštěv s náhodnými obrazovkami. Čínsky mluvící návštěvník z ČR zůstává. |
-| síť velkého cloudu (ASN) a země mimo CZ a SK | Datacentra (AWS, Google Cloud, Azure, Hetzner, OVH, DigitalOcean, Alibaba, Tencent…), seznam `DEFAULT_BOT_ASNS`. **Záměrně bez** Cloudflare (13335), Akamai (36183) a Fastly (54113), přes které chodí iCloud Private Relay a WARP, a bez M247 (9009), hlavní sítě komerčních VPN. |
+| # | Pravidlo | Tag | Důvod (`traffic_reason`) |
+|---|---|---|---|
+| 1 | User-Agent AI agenta ze seznamu `AI_AGENT_USER_AGENTS` (`ChatGPT-User`, `Claude-User`, `Claude-Agent`, `Perplexity-User`, `Google-Agent`, `NovaAct`…) nebo hlavička `Signature-Agent` od `chatgpt.com` či `agent.bot.goog` | `ai-agent` | `ua:<název>`, `signature:<host>` |
+| 2 | User-Agent robota podle knihovny `isbot` (Googlebot, GPTBot, HeadlessChrome, Lighthouse…) | `bot` | `ua:<vzor>` |
+| 3 | prohlížeč hlásí automatizaci: tracker pošle `automation: true`, když je `navigator.webdriver` nebo značka PhantomJS / Nightmare | `bot` | `webdriver` |
+| 4 | obrazovka `1600x1600`, `1280x1200` nebo `800x600` | `bot` | `screen` |
+| 5 | mimo CZ a SK: jazyk `zh*` | `bot` | `language` |
+| 6 | mimo CZ a SK: síť velkého cloudu ze seznamu `DEFAULT_BOT_ASNS` | `bot` | `asn:<číslo>` |
 
-Návštěvy z ČR a SR se podle jazyka ani sítě neoznačují nikdy (rodič na VPN s českým
-výstupem zůstane vidět); platí pro ně jen pravidlo obrazovky. Angličtina sama o sobě signál
-není: 231 návštěvníků z ČR má prohlížeč v angličtině. Riziko, které zbývá: rodič z ČR na VPN
-s výstupem v cizině v síti cloudu. Data se neztratí, jen jsou skrytá (viz níž).
+- Pravidla 1–4 platí všude, 5 a 6 jen mimo Česko a Slovensko (rodič na VPN s českým výstupem
+  zůstane vidět). Angličtina sama o sobě signál není.
+- Pravidlo 2 dřív návštěvu zahodilo (chování upstreamu) a AI agenty s ní, protože `isbot`
+  chytá i `ChatGPT-User` nebo `Claude-Agent`. Teď se ukládá a je vidět, kolik robotů chodí.
+- Pravidlo 3 je nejspolehlivější signál: skutečný prohlížeč `navigator.webdriver` nenastaví,
+  Selenium, Puppeteer i Playwright ano. Chytí i crawlery ze sítí mimo seznam.
+- Seznam sítí je **záměrně bez** Cloudflare (13335), Akamai (36183) a Fastly (54113), přes
+  které chodí iCloud Private Relay a WARP, a bez M247 (9009), hlavní sítě komerčních VPN.
+- User-Agent i hlavičku `Signature-Agent` jde podvrhnout a podpis se neověřuje. Proto
+  pravidlo 1 návštěvu jen označí, nic neschovává.
+- Co klasifikátor nepozná: agenta v prohlížeči uživatele (Claude in Chrome, Comet, Atlas) –
+  ten se správně počítá jako člověk – a maskovaný crawler bez příznaku automatizace ze sítě
+  mimo seznam.
+
+**Důvod a síť u návštěvy.** Při založení návštěvy se k ní uloží vlastnosti (v detailu
+návštěvy a v „Session properties“, dá se podle nich filtrovat):
+
+- `traffic_reason`: proč dostala tag;
+- `asn`: číslo sítě (ne IP adresa) u každé návštěvy mimo CZ a SK a u každé označené.
+  U neoznačených návštěv z Česka a Slovenska se síť nezjišťuje.
+
+Podle `asn` u neoznačených zahraničních návštěv se ladí seznam sítí (fáze 4 plánu).
 
 **Výchozí skrytí** (`getQueryFilters` v `src/lib/request.ts`): každý dotaz na web bez
 filtru Tag dostane `Tag ≠ bot` (NULL-safe, takže události bez tagu zůstávají). Drží se
@@ -194,7 +217,7 @@ kliknutím. Stav počítá `getBotFilterMode` v `src/lib/bot-filter.ts`, kterou 
 
 | Proměnná | Poznámka |
 |---|---|
-| `DISABLE_BOT_TAGGING` | Nenastavovat. Vypne označování při příjmu (výchozí skrytí dál platí pro už označená data). |
+| `DISABLE_BOT_TAGGING` | Nouzový vypínač: žádné tagy, roboty hlášené v User-Agentu zase zahazuje jako upstream. |
 | `SHOW_BOT_TRAFFIC` | Nenastavovat. Vypne výchozí skrytí v reportech, roboti se zase započítají. |
 | `BOT_ASN` | Nenastavené = výchozí seznam cloudů. Vlastní seznam čísel sítí oddělený čárkami (`16509, AS24940`) výchozí **nahradí**. Prázdná hodnota pravidlo podle sítě vypne. |
 
@@ -230,9 +253,24 @@ where s.session_id = e.session_id
 Vrácení: `update analytics.website_event set tag = null where tag = 'bot';` (žádný web
 dnes tagy z trackeru nepoužívá, `metrics?type=tag` vrací prázdno).
 
+**Testy** (GitHub CI neběží, pouští se lokálně před merge):
+
+```bash
+pnpm test                                   # Vitest: pravidla, příjem dat, tracker, filtr
+pnpm build:geo                              # ASN databáze pro pravidlo podle sítě
+PLAYWRIGHT_BASE_URL=http://localhost:3000 UMAMI_PASSWORD=<heslo admina> \
+  pnpm exec playwright test tests/e2e/bot-traffic.spec.ts --project=chromium --trace off
+```
+
+`tests/e2e/bot-traffic.spec.ts` otevře skutečným prohlížečem stránku s trackerem proti
+lokálnímu Umami (Postgres + `pnpm dev`) a přes API ověří tag, důvod a síť u 16 návštěv: lidé
+(Chromium bez příznaku automatizace), roboti (výchozí Playwright s `navigator.webdriver`,
+headless User-Agent, farma, cloud) a AI agenti. Poslední test projde čip Roboti v rozhraní.
+Když Playwright nemá vlastní prohlížeč, cestu k Chromiu dá `E2E_CHROMIUM_PATH`.
+
 **Při merge z upstreamu** hlídat: `getQueryFilters` (výchozí filtr), `FilterBar` (čip Roboti), `getFilterQuery`
 v `src/lib/prisma.ts` a `src/lib/clickhouse.ts` (`hideBots` = vždy AND), `botQuery`
-v `getActiveVisitors` a `getWebsiteListCharts`, `tag: botTag` v `/api/send`, migrace
+v `getActiveVisitors` a `getWebsiteListCharts`, `classifyTraffic` a zápis `traffic_reason` / `asn` v `/api/send` (upstream tam má jen `isbot` a `beep: boop`), pole `automation` v `src/tracker/index.ts` a v `request-schema.ts`, migrace
 `27_vzb_bot_tag_backfill` (upstreamová `28_*` se seřadí až za ni),
 `scripts/build-geo.js` (ASN i na Vercelu) a `outputFileTracingIncludes`.
 

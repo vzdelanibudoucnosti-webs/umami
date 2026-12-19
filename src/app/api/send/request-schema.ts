@@ -94,6 +94,7 @@ const payloadSchema = z.object({
   url: urlOrPathParam.optional(),
   name: safeStringParam().optional(),
   tag: safeStringParam().optional(),
+  automation: z.boolean().optional(),
   ip: z.string().optional(),
   userAgent: z.string().optional(),
   timestamp: unixTimestampParam.optional(),

@@ -1,6 +1,6 @@
 # Detekce robotů v našem Umami: rešerše, demo a plán
 
-Stav k 19. 12. 2026. Cíl: v reportech vidět lidi a AI agenty, kteří jednají za člověka, a
+Stav k 19. 12. 2026: fáze 0–3 jsou nasazené, fáze 4 čeká na týden dat. Cíl: v reportech vidět lidi a AI agenty, kteří jednají za člověka, a
 roboty mít schované, ale dohledatelné. Nic neodfiltrovat naslepo a mít pravidla i nastavení
 na jednom místě v kódu.
 

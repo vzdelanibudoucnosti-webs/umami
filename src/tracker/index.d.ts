@@ -41,6 +41,12 @@ export type TrackedProperties = {
   /** Tag configured on the tracker script. */
   tag?: string;
   /**
+   * Set when the browser reports that it is driven by automation.
+   *
+   * @description `true` when `navigator.webdriver` or a PhantomJS / Nightmare marker is present
+   */
+  automation?: boolean;
+  /**
    * Page title
    *
    * @description extracted from `document.querySelector('head > title')`
