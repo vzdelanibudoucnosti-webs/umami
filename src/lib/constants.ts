@@ -154,6 +154,7 @@ export const DATA_TYPE = {
 } as const;
 
 export const BOT_TAG = 'bot';
+export const AI_AGENT_TAG = 'ai-agent';
 
 export const OPERATORS = {
   equals: 'eq',

@@ -50,6 +50,13 @@ export type TrackedProperties = {
   tag?: string;
 
   /**
+   * Set when the browser reports that it is driven by automation.
+   *
+   * @description `true` when `navigator.webdriver` or a PhantomJS / Nightmare marker is present
+   */
+  automation?: boolean;
+
+  /**
    * Page title
    *
    * @description extracted from `document.querySelector('head > title')`
@@ -324,6 +331,10 @@ type MetricEntry = PerformanceEntry & {
 
   const endpoint = `${host.replace(/\/$/, '')}__COLLECT_API_ENDPOINT__`;
   const screen = `${width}x${height}`;
+  const automation =
+    (window.navigator as { webdriver?: boolean }).webdriver ||
+    ['_phantom', 'callPhantom', '__nightmare'].some(key => key in window) ||
+    undefined;
   const eventRegex = /data-umami-event-([\w-_]+)/;
   const eventNameAttribute = `${_data}umami-event`;
   const delayDuration = 300;
@@ -366,6 +377,7 @@ type MetricEntry = PerformanceEntry & {
     url: currentUrl,
     referrer: stripOrigin(currentRef),
     tag,
+    automation,
     id: identity ? identity : undefined,
     salt: getSalt(),
   });

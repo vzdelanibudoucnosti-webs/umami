@@ -1,5 +1,4 @@
-import { isbot } from 'isbot';
-import { getBotTag } from '@/lib/bot-traffic';
+import { classifyTraffic } from '@/lib/bot-traffic';
 import clickhouse from '@/lib/clickhouse';
 import { type CollectionCache, resolveIdentifiedSession } from '@/lib/collection-session';
 import { CACHE_TOKEN_TYPE, COLLECTION_TYPE, EVENT_TYPE, FIELD_LENGTH } from '@/lib/constants';
@@ -49,6 +48,7 @@ export async function POST(request: Request) {
       data,
       title,
       tag,
+      automation,
       timestamp,
       id,
       salt,
@@ -94,8 +94,17 @@ export async function POST(request: Request) {
       payload,
     );
 
-    // Bot check
-    if (!process.env.DISABLE_BOT_CHECK && isbot(userAgent)) {
+    // Bot check: bots and AI agents are stored with a tag instead of being dropped.
+    const traffic = await classifyTraffic(ip, {
+      userAgent,
+      signatureAgent: request.headers.get('signature-agent'),
+      automation,
+      screen,
+      language,
+      country,
+    });
+
+    if (traffic.drop) {
       return json({ beep: 'boop' });
     }
 
@@ -138,12 +147,23 @@ export async function POST(request: Request) {
         distinctId,
         createdAt,
       });
-    }
 
-    const botTag =
-      type === COLLECTION_TYPE.event || type === COLLECTION_TYPE.performance
-        ? await getBotTag(ip, { screen, language, country })
-        : undefined;
+      // Why the visit was tagged and which network it came from, kept with the session so
+      // the rules can be audited. Best-effort: it must never block the event itself.
+      const trafficData = {
+        ...(traffic.reason && { traffic_reason: traffic.reason }),
+        ...(traffic.asn && { asn: traffic.asn }),
+      };
+
+      if (websiteId && Object.keys(trafficData).length) {
+        try {
+          await saveSessionData({ websiteId, sessionId, sessionData: trafficData, createdAt });
+        } catch (e) {
+          // eslint-disable-next-line no-console
+          console.error('Failed to save traffic data:', e);
+        }
+      }
+    }
 
     if (type === COLLECTION_TYPE.event) {
       const base = hostname ? `https://${hostname}` : 'https://localhost';
@@ -240,7 +260,7 @@ export async function POST(request: Request) {
         // Events
         eventName: name,
         eventData: data,
-        tag: botTag ?? tag,
+        tag: traffic.tag ?? tag,
 
         // UTM
         utmSource,
@@ -306,7 +326,7 @@ export async function POST(request: Request) {
         urlPath,
         pageTitle: safeDecodeURIComponent(title),
         eventType: EVENT_TYPE.performance,
-        tag: botTag,
+        tag: traffic.tag,
         browser,
         os,
         device,

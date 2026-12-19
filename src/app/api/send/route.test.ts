@@ -49,6 +49,7 @@ vi.mock('@/queries/sql', () => ({
 
 vi.mock('isbot', () => ({
   isbot: vi.fn(),
+  isbotMatch: vi.fn(),
 }));
 
 const parseRequestMock = vi.mocked(parseRequest);
@@ -106,7 +107,13 @@ function makeComputedSessionId(
   const createdAt = new Date(timestamp * 1000);
   const sessionSalt = getSalt(process.env.SALT_ROTATION, createdAt);
 
-  return uuid(sourceId, defaultClientInfo.ip, defaultClientInfo.userAgent, sessionSalt, distinctId ?? '');
+  return uuid(
+    sourceId,
+    defaultClientInfo.ip,
+    defaultClientInfo.userAgent,
+    sessionSalt,
+    distinctId ?? '',
+  );
 }
 
 beforeEach(() => {
@@ -240,7 +247,28 @@ describe('schema validation', () => {
 });
 
 describe('bot detection gate', () => {
-  test('returns a 200 no-op response for bots and skips persistence', async () => {
+  afterEach(() => {
+    delete process.env.DISABLE_BOT_TAGGING;
+  });
+
+  test('stores a declared bot with the bot tag instead of dropping it', async () => {
+    isbotMock.mockReturnValue(true);
+
+    const response = await callPOST({
+      type: 'event',
+      payload: { website: WEBSITE_ID, url: '/', tag: 'campaign' },
+    });
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.not.toEqual({ beep: 'boop' });
+    expect(saveEventMock.mock.calls[0][0]).toMatchObject({ tag: 'bot' });
+    expect(saveSessionDataMock).toHaveBeenCalledWith(
+      expect.objectContaining({ websiteId: WEBSITE_ID, sessionData: { traffic_reason: 'ua' } }),
+    );
+  });
+
+  test('DISABLE_BOT_TAGGING drops a declared bot as upstream does', async () => {
+    process.env.DISABLE_BOT_TAGGING = '1';
     isbotMock.mockReturnValue(true);
 
     const response = await callPOST({
@@ -259,17 +287,17 @@ describe('bot detection gate', () => {
 
     const response = await callPOST({
       type: 'event',
-      payload: { website: WEBSITE_ID, url: '/' },
+      payload: { website: WEBSITE_ID, url: '/', tag: 'campaign' },
     });
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.not.toEqual({ beep: 'boop' });
-    expect(saveEventMock).toHaveBeenCalledTimes(1);
+    expect(saveEventMock.mock.calls[0][0]).toMatchObject({ tag: 'campaign' });
     expect(isbotMock).not.toHaveBeenCalled();
   });
 });
 
-describe('bot tagging', () => {
+describe('traffic tagging', () => {
   afterEach(() => {
     delete process.env.DISABLE_BOT_TAGGING;
   });
@@ -283,22 +311,98 @@ describe('bot tagging', () => {
     expect(saveEventMock.mock.calls[0][0]).toMatchObject({ tag: 'bot', screen: '1600x1600' });
   });
 
-  test('stores events from a cloud network with the bot tag', async () => {
+  test('stores events from a cloud network with the bot tag, its reason and network', async () => {
     getAsnMock.mockResolvedValue(16509);
 
     await callPOST({ type: 'event', payload: { website: WEBSITE_ID, url: '/' } });
 
     expect(getAsnMock).toHaveBeenCalledWith(defaultClientInfo.ip);
     expect(saveEventMock.mock.calls[0][0]).toMatchObject({ tag: 'bot' });
+    expect(saveSessionDataMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        websiteId: WEBSITE_ID,
+        sessionData: { traffic_reason: 'asn:16509', asn: 16509 },
+      }),
+    );
   });
 
-  test('keeps the tracker tag for ordinary visitors', async () => {
+  test('stores events from an automated browser with the bot tag', async () => {
+    await callPOST({
+      type: 'event',
+      payload: { website: WEBSITE_ID, url: '/', automation: true },
+    });
+
+    expect(saveEventMock.mock.calls[0][0]).toMatchObject({ tag: 'bot' });
+    expect(saveSessionDataMock.mock.calls[0][0].sessionData).toEqual({
+      traffic_reason: 'webdriver',
+    });
+  });
+
+  test('labels an AI agent and never treats it as a declared bot', async () => {
+    isbotMock.mockReturnValue(true);
+    getClientInfoMock.mockResolvedValue({
+      ...defaultClientInfo,
+      userAgent: 'Mozilla/5.0 (compatible; Claude-Agent/1.0) Chrome/154.0.0.0',
+    } as any);
+
+    await callPOST({ type: 'event', payload: { website: WEBSITE_ID, url: '/', automation: true } });
+
+    expect(saveEventMock.mock.calls[0][0]).toMatchObject({ tag: 'ai-agent' });
+    expect(saveSessionDataMock.mock.calls[0][0].sessionData).toEqual({
+      traffic_reason: 'ua:Claude-Agent',
+    });
+  });
+
+  test('labels a request signed by a known agent', async () => {
+    await callPOST(
+      { type: 'event', payload: { website: WEBSITE_ID, url: '/' } },
+      { headers: { 'signature-agent': '"https://chatgpt.com"' } },
+    );
+
+    expect(saveEventMock.mock.calls[0][0]).toMatchObject({ tag: 'ai-agent' });
+  });
+
+  test('keeps the network of an untagged visitor from abroad', async () => {
+    getAsnMock.mockResolvedValue(5610);
+
+    await callPOST({ type: 'event', payload: { website: WEBSITE_ID, url: '/', tag: 'campaign' } });
+
+    expect(saveEventMock.mock.calls[0][0]).toMatchObject({ tag: 'campaign' });
+    expect(saveSessionDataMock.mock.calls[0][0].sessionData).toEqual({ asn: 5610 });
+  });
+
+  test('stores nothing extra for an ordinary local visitor', async () => {
+    getClientInfoMock.mockResolvedValue({ ...defaultClientInfo, country: 'CZ' } as any);
+
     await callPOST({
       type: 'event',
       payload: { website: WEBSITE_ID, url: '/', screen: '1920x1080', tag: 'campaign' },
     });
 
     expect(saveEventMock.mock.calls[0][0]).toMatchObject({ tag: 'campaign' });
+    expect(getAsnMock).not.toHaveBeenCalled();
+    expect(saveSessionDataMock).not.toHaveBeenCalled();
+  });
+
+  test('a failed traffic data write does not lose the event', async () => {
+    getAsnMock.mockResolvedValue(16509);
+    saveSessionDataMock.mockRejectedValueOnce(new Error('db down'));
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const response = await callPOST({ type: 'event', payload: { website: WEBSITE_ID, url: '/' } });
+
+    expect(response.status).toBe(200);
+    expect(saveEventMock).toHaveBeenCalledTimes(1);
+    consoleError.mockRestore();
+  });
+
+  test('does not write traffic data for links and pixels', async () => {
+    getAsnMock.mockResolvedValue(16509);
+
+    await callPOST({ type: 'event', payload: { link: LINK_ID, url: '/' } });
+
+    expect(saveEventMock.mock.calls[0][0]).toMatchObject({ tag: 'bot' });
+    expect(saveSessionDataMock).not.toHaveBeenCalled();
   });
 
   test('tags web vitals from a headless screen', async () => {
@@ -313,12 +417,6 @@ describe('bot tagging', () => {
     });
   });
 
-  test('does not look up the network for identify calls', async () => {
-    await callPOST({ type: 'identify', payload: { website: WEBSITE_ID } });
-
-    expect(getAsnMock).not.toHaveBeenCalled();
-  });
-
   test('DISABLE_BOT_TAGGING keeps the tracker tag', async () => {
     process.env.DISABLE_BOT_TAGGING = '1';
 
@@ -328,6 +426,7 @@ describe('bot tagging', () => {
     });
 
     expect(saveEventMock.mock.calls[0][0]).toMatchObject({ tag: 'campaign' });
+    expect(saveSessionDataMock).not.toHaveBeenCalled();
   });
 });
 

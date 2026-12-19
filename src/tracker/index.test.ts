@@ -947,3 +947,52 @@ test('records LCP and FCP relative to activation for a prerendered page', async 
 
   expect(perfPayload).toMatchObject({ fcp: 0, lcp: 300 });
 });
+
+const loadTrackerPayload = async () => {
+  const script = document.createElement('script');
+  script.src = 'https://analytics.example.com/script.js';
+  script.dataset.websiteId = 'website-id';
+
+  Object.defineProperties(document, {
+    currentScript: { configurable: true, value: script },
+    readyState: { configurable: true, value: 'complete' },
+  });
+
+  const fetchMock = vi.fn().mockResolvedValue({ json: vi.fn().mockResolvedValue({}) });
+  vi.stubGlobal('fetch', fetchMock);
+
+  await import('./index');
+  await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+
+  return JSON.parse(fetchMock.mock.calls[0][1].body).payload;
+};
+
+test('reports automation when the browser sets navigator.webdriver', async () => {
+  Object.defineProperty(window.navigator, 'webdriver', { configurable: true, value: true });
+
+  try {
+    expect((await loadTrackerPayload()).automation).toBe(true);
+  } finally {
+    delete (window.navigator as { webdriver?: boolean }).webdriver;
+  }
+});
+
+test('reports automation for a PhantomJS marker', async () => {
+  (window as Window & { _phantom?: unknown })._phantom = {};
+
+  try {
+    expect((await loadTrackerPayload()).automation).toBe(true);
+  } finally {
+    delete (window as Window & { _phantom?: unknown })._phantom;
+  }
+});
+
+test('sends no automation field from an ordinary browser', async () => {
+  Object.defineProperty(window.navigator, 'webdriver', { configurable: true, value: false });
+
+  try {
+    expect('automation' in (await loadTrackerPayload())).toBe(false);
+  } finally {
+    delete (window.navigator as { webdriver?: boolean }).webdriver;
+  }
+});
