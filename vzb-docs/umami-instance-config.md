@@ -194,9 +194,12 @@ nepoužívají, proto mají vlastní podmínku se stejným `SHOW_BOT_TRAFFIC`.
 | `SHOW_BOT_TRAFFIC` | Nenastavovat. Vypne výchozí skrytí v reportech, roboti se zase započítají. |
 | `BOT_ASN` | Nenastavené = výchozí seznam cloudů. Vlastní seznam čísel sítí oddělený čárkami (`16509, AS24940`) výchozí **nahradí**. Prázdná hodnota pravidlo podle sítě vypne. |
 
-**Zpětné označení historie.** Pravidla platí jen pro nové události. Starší data označí SQL
-níž (Supabase → SQL editor, schéma `analytics`); pouští ho Pavel. Pravidlo podle sítě zpětně
-nejde, IP adresy se neukládají. Ověřeno na lokální DB s migracemi forku.
+**Zpětné označení historie** udělala 19. 12. 2026 datová migrace
+`prisma/migrations/27_vzb_bot_tag_backfill` (jen ve forku). Pustil ji produkční build přes
+`check:db` pod `umami_app`, který tabulky vlastní. Uživatel `postgres` v Supabase SQL editoru je
+smí jen číst (`permission denied for table website_event`) a `umami_app` si propůjčit nesmí.
+Pravidlo podle sítě zpětně nejde, IP adresy se neukládají. SQL níž je pro ruční kontrolu nebo
+opakování pod `umami_app` (třeba `psql` s `DIRECT_DATABASE_URL` bez `?schema=analytics`).
 
 ```sql
 -- 1) Náhled: kolik událostí a návštěv se na kterém webu označí
@@ -225,7 +228,8 @@ dnes tagy z trackeru nepoužívá, `metrics?type=tag` vrací prázdno).
 
 **Při merge z upstreamu** hlídat: `getQueryFilters` (výchozí filtr), `getFilterQuery`
 v `src/lib/prisma.ts` a `src/lib/clickhouse.ts` (`hideBots` = vždy AND), `botQuery`
-v `getActiveVisitors` a `getWebsiteListCharts`, `tag: botTag` v `/api/send`,
+v `getActiveVisitors` a `getWebsiteListCharts`, `tag: botTag` v `/api/send`, migrace
+`27_vzb_bot_tag_backfill` (upstreamová `28_*` se seřadí až za ni),
 `scripts/build-geo.js` (ASN i na Vercelu) a `outputFileTracingIncludes`.
 
 ---
