@@ -1,5 +1,17 @@
-import { Button, Dialog, Icon, Modal, Row, Text, Tooltip, TooltipTrigger } from '@umami/react-zen';
-import { useState } from 'react';
+import {
+  Button,
+  Dialog,
+  Icon,
+  Menu,
+  MenuItem,
+  MenuTrigger,
+  Modal,
+  Row,
+  Text,
+  Tooltip,
+  TooltipTrigger,
+} from '@umami/react-zen';
+import { type Key, useState } from 'react';
 import { SegmentEditForm } from '@/app/(main)/websites/[websiteId]/segments/SegmentEditForm';
 import { ControlledDialog } from '@/components/common/ControlledDialog';
 import {
@@ -10,7 +22,15 @@ import {
   useNavigation,
   useWebsiteSegmentQuery,
 } from '@/components/hooks';
-import { Bookmark, X } from '@/components/icons';
+import { Bookmark, ChevronDown, X } from '@/components/icons';
+import {
+  ALL_TAGS,
+  type BotFilterMode,
+  getBotFilterMode,
+  getTagFilterValues,
+  isTagFilterKey,
+} from '@/lib/bot-filter';
+import { BOT_TAG } from '@/lib/constants';
 import {
   isSearchOperator,
   serializeSessionPropertyFilters,
@@ -26,9 +46,24 @@ export function FilterBar({ websiteId }: { websiteId?: string }) {
   const { filters, eventPropertyFilters, sessionPropertyFilters, operatorLabels } = useFilters();
   const { data, isLoading } = useWebsiteSegmentQuery(websiteId, segment || cohort);
   const [showSaveSegment, setShowSaveSegment] = useState(false);
+  const segmentTagValues = ((segment && data?.parameters?.filters) || [])
+    .filter(({ name }) => name === 'tag')
+    .map(({ operator, value }) => `${operator}.${value}`);
+  const botFilterMode = getBotFilterMode([...getTagFilterValues(query), ...segmentTagValues]);
+  // The bot filter item stands for the tag values that only switch bot traffic on or off.
+  const visibleFilters =
+    botFilterMode === 'custom' ? filters : filters.filter(({ name }) => !isTagFilterKey(name));
+  const hasFilters =
+    visibleFilters.length > 0 ||
+    eventPropertyFilters.length > 0 ||
+    sessionPropertyFilters.length > 0 ||
+    !!segment ||
+    !!cohort;
+  // `tag=*` only switches the default off, it is not a filter worth saving in a segment.
+  const segmentFilters = botFilterMode === 'all' ? visibleFilters : filters;
   const canSaveSegment =
     !!websiteId &&
-    (filters.length > 0 || sessionPropertyFilters.length > 0) &&
+    (segmentFilters.length > 0 || sessionPropertyFilters.length > 0) &&
     eventPropertyFilters.length === 0 &&
     !segment &&
     !cohort &&
@@ -74,17 +109,22 @@ export function FilterBar({ websiteId }: { websiteId?: string }) {
     );
   };
 
+  const handleBotFilterChange = (mode: BotFilterMode) => {
+    const clearedTagFilters = Object.fromEntries(
+      Object.keys(query)
+        .filter(isTagFilterKey)
+        .map(key => [key, undefined]),
+    );
+    const tag = { all: ALL_TAGS, only: BOT_TAG }[mode];
+
+    router.push(updateParams({ ...clearedTagFilters, tag }));
+  };
+
   const handleSegmentRemove = (type: string) => {
     router.push(updateParams({ [type]: undefined }));
   };
 
-  if (
-    !filters.length &&
-    !eventPropertyFilters.length &&
-    !sessionPropertyFilters.length &&
-    !segment &&
-    !cohort
-  ) {
+  if (!hasFilters && !websiteId) {
     return null;
   }
 
@@ -98,6 +138,7 @@ export function FilterBar({ websiteId }: { websiteId?: string }) {
       wrap="wrap"
     >
       <Row alignItems="center" gap="2" wrap="wrap" width={{ base: '100%', md: 'auto' }}>
+        {websiteId && <BotFilterItem mode={botFilterMode} onChange={handleBotFilterChange} />}
         {segment && !isLoading && (
           <FilterItem
             name="segment"
@@ -116,7 +157,7 @@ export function FilterBar({ websiteId }: { websiteId?: string }) {
             onRemove={() => handleSegmentRemove('cohort')}
           />
         )}
-        {filters.map(filter => {
+        {visibleFilters.map(filter => {
           const { name, type, label, operator, value } = filter;
           const paramValue = isSearchOperator(operator)
             ? value
@@ -197,7 +238,7 @@ export function FilterBar({ websiteId }: { websiteId?: string }) {
                   <SegmentEditForm
                     websiteId={websiteId}
                     onClose={close}
-                    filters={filters}
+                    filters={segmentFilters}
                     sessionPropertyFilters={sessionPropertyFilters}
                   />
                 );
@@ -205,20 +246,57 @@ export function FilterBar({ websiteId }: { websiteId?: string }) {
             </Dialog>
           </Modal>
         </ControlledDialog>
-        <TooltipTrigger delay={0}>
-          <Button variant="zero" onPress={handleResetFilter}>
-            <Icon>
-              <X />
-            </Icon>
-          </Button>
-          <Tooltip>
-            <Text>{t(labels.clearAll)}</Text>
-          </Tooltip>
-        </TooltipTrigger>
+        {(hasFilters || botFilterMode !== 'hidden') && (
+          <TooltipTrigger delay={0}>
+            <Button variant="zero" onPress={handleResetFilter}>
+              <Icon>
+                <X />
+              </Icon>
+            </Button>
+            <Tooltip>
+              <Text>{t(labels.clearAll)}</Text>
+            </Tooltip>
+          </TooltipTrigger>
+        )}
       </Row>
     </Row>
   );
 }
+
+const BotFilterItem = ({
+  mode,
+  onChange,
+}: {
+  mode: BotFilterMode;
+  onChange: (mode: BotFilterMode) => void;
+}) => {
+  const { t, labels } = useMessages();
+  const modeLabels: Record<BotFilterMode, string> = {
+    hidden: t(labels.botsHidden),
+    all: t(labels.botsIncluded),
+    only: t(labels.botsOnly),
+    custom: t(labels.botsByTag),
+  };
+
+  return (
+    <MenuTrigger>
+      <Button variant="outline" size="sm" data-test="bot-filter" data-mode={mode}>
+        <Text weight="bold">{t(labels.bots)}</Text>
+        <Text color="muted">{modeLabels[mode]}</Text>
+        <Icon size="xs">
+          <ChevronDown />
+        </Icon>
+      </Button>
+      <Menu aria-label={t(labels.bots)} selectionMode="single" selectedKeys={new Set([mode])}>
+        {(['hidden', 'all', 'only'] as const).map(id => (
+          <MenuItem key={id} id={id} onAction={(key: Key) => onChange(key as BotFilterMode)}>
+            {modeLabels[id]}
+          </MenuItem>
+        ))}
+      </Menu>
+    </MenuTrigger>
+  );
+};
 
 const FilterItem = ({ name, label, operator, value, onRemove }) => {
   return (

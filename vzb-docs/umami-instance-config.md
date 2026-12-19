@@ -181,12 +181,16 @@ reportů (funnely, cíle, cesty, retence), sdílených odkazů, API i MCP. Poče
 návštěvníků (`getActiveVisitors`) a grafy v seznamu webů (`getWebsiteListCharts`) filtr
 nepoužívají, proto mají vlastní podmínku se stejným `SHOW_BOT_TRAFFIC`.
 
-**Jak vidět roboty nebo všechno** (filtr v UI, segment nebo parametr API):
+**Čip „Roboti“ v liště filtrů** je u každého webu vidět vždy a ukazuje, co dotazy právě
+dělají: `skryti` (výchozí), `zahrnuti`, `jen roboti`, nebo `podle filtru štítku`. Přepíná se
+kliknutím. Stav počítá `getBotFilterMode` v `src/lib/bot-filter.ts`, kterou používá server
+(`applyBotFilter` v `src/lib/request.ts`) i rozhraní (`FilterBar`), takže se nemůžou rozejít.
 
-- jen roboti: filtr **Tag = `bot`** (hodnotu napiš ručně, v nabídce hodnot není, protože
-  i ta je filtrovaná);
-- všechno včetně robotů: jakýkoli jiný filtr na Tag, např. **Tag ≠ `x`**;
-- filtr Tag uložený v segmentu výchozí skrytí taky vypne.
+**Jak vidět roboty nebo všechno** (čip, adresa, API i MCP používají stejný parametr `tag`):
+
+- jen roboti: `tag=bot` (nebo `tag=eq.bot`);
+- všechno včetně robotů: `tag=*`; hodnota se do SQL neposílá, jen vypne výchozí skrytí;
+- jakýkoli jiný filtr na štítek (i uložený v segmentu) rozhoduje sám a výchozí skrytí vypne.
 
 | Proměnná | Poznámka |
 |---|---|
@@ -226,7 +230,7 @@ where s.session_id = e.session_id
 Vrácení: `update analytics.website_event set tag = null where tag = 'bot';` (žádný web
 dnes tagy z trackeru nepoužívá, `metrics?type=tag` vrací prázdno).
 
-**Při merge z upstreamu** hlídat: `getQueryFilters` (výchozí filtr), `getFilterQuery`
+**Při merge z upstreamu** hlídat: `getQueryFilters` (výchozí filtr), `FilterBar` (čip Roboti), `getFilterQuery`
 v `src/lib/prisma.ts` a `src/lib/clickhouse.ts` (`hideBots` = vždy AND), `botQuery`
 v `getActiveVisitors` a `getWebsiteListCharts`, `tag: botTag` v `/api/send`, migrace
 `27_vzb_bot_tag_backfill` (upstreamová `28_*` se seřadí až za ni),

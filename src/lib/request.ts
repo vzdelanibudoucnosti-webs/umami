@@ -1,6 +1,12 @@
 import { startOfMonth, subMonths } from 'date-fns';
 import { z } from 'zod';
 import { checkAuth } from '@/lib/auth';
+import {
+  getBotFilterMode,
+  getTagFilterValues,
+  isAllTagsValue,
+  isTagFilterKey,
+} from '@/lib/bot-filter';
 import { BOT_TAG, DEFAULT_PAGE_SIZE, FILTER_COLUMNS, OPERATORS } from '@/lib/constants';
 import {
   getAllowedUnits,
@@ -124,8 +130,19 @@ export function getRequestFilters(query: Record<string, any>) {
   return result;
 }
 
-function hasTagFilter(filters: Record<string, any>) {
-  return Object.keys(filters).some(key => key.replace(/\d+$/, '') === 'tag');
+// The single place that decides whether bot traffic is hidden; the UI reads the same mode.
+function applyBotFilter(filters: Record<string, any>) {
+  const mode = getBotFilterMode(getTagFilterValues(filters));
+
+  for (const key of Object.keys(filters)) {
+    if (isTagFilterKey(key) && isAllTagsValue(filters[key])) {
+      delete filters[key];
+    }
+  }
+
+  if (mode === 'hidden' && !process.env.SHOW_BOT_TRAFFIC) {
+    Object.assign(filters, { tag: `${OPERATORS.notEquals}.${BOT_TAG}`, hideBots: true });
+  }
 }
 
 export async function setWebsiteDate(websiteId: string, data: Record<string, any>) {
@@ -211,9 +228,7 @@ export async function getQueryFilters(
       Object.assign(filters, { excludeBounce: true });
     }
 
-    if (!process.env.SHOW_BOT_TRAFFIC && !hasTagFilter(filters)) {
-      Object.assign(filters, { tag: `${OPERATORS.notEquals}.${BOT_TAG}`, hideBots: true });
-    }
+    applyBotFilter(filters);
   }
 
   return {
