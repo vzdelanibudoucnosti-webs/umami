@@ -262,6 +262,23 @@ describe('bot traffic', () => {
     expect(filters.hideBots).toBeUndefined();
   });
 
+  test.each([
+    ['tag', { tag: '*' }],
+    ['numbered tag', { tag2: '*' }],
+  ])('%s=* shows everything and is not sent to SQL', async (_label, params) => {
+    const filters = await getQueryFilters({ ...range, ...params }, 'website-1');
+
+    expect(Object.keys(filters).filter(key => key.startsWith('tag'))).toEqual([]);
+    expect(filters.hideBots).toBeUndefined();
+  });
+
+  test('an empty tag value keeps bots hidden', async () => {
+    const filters = await getQueryFilters({ ...range, tag: '' }, 'website-1');
+
+    expect(filters.tag).toBe('neq.bot');
+    expect(filters.hideBots).toBe(true);
+  });
+
   test('a tag filter from a saved segment replaces the default', async () => {
     getWebsiteSegmentMock.mockResolvedValue({
       parameters: { filters: [{ name: 'tag', operator: 'eq', value: 'bot' }] },
