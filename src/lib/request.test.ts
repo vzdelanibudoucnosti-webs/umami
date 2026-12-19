@@ -265,7 +265,8 @@ describe('bot traffic', () => {
   test.each([
     ['tag', { tag: '*' }],
     ['numbered tag', { tag2: '*' }],
-  ])('%s=* shows everything and is not sent to SQL', async (_label, params) => {
+    ['tag rewritten by the filter dialog', { tag: 'eq.*' }],
+  ])('%s with * shows everything and is not sent to SQL', async (_label, params) => {
     const filters = await getQueryFilters({ ...range, ...params }, 'website-1');
 
     expect(Object.keys(filters).filter(key => key.startsWith('tag'))).toEqual([]);

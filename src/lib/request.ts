@@ -1,7 +1,12 @@
 import { startOfMonth, subMonths } from 'date-fns';
 import { z } from 'zod';
 import { checkAuth } from '@/lib/auth';
-import { ALL_TAGS, getBotFilterMode, getTagFilterValues, isTagFilterKey } from '@/lib/bot-filter';
+import {
+  getBotFilterMode,
+  getTagFilterValues,
+  isAllTagsValue,
+  isTagFilterKey,
+} from '@/lib/bot-filter';
 import { BOT_TAG, DEFAULT_PAGE_SIZE, FILTER_COLUMNS, OPERATORS } from '@/lib/constants';
 import {
   getAllowedUnits,
@@ -130,7 +135,7 @@ function applyBotFilter(filters: Record<string, any>) {
   const mode = getBotFilterMode(getTagFilterValues(filters));
 
   for (const key of Object.keys(filters)) {
-    if (isTagFilterKey(key) && filters[key] === ALL_TAGS) {
+    if (isTagFilterKey(key) && isAllTagsValue(filters[key])) {
       delete filters[key];
     }
   }

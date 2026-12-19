@@ -7,6 +7,11 @@ export const ALL_TAGS = '*';
 // custom: an explicit tag filter decides.
 export type BotFilterMode = 'hidden' | 'all' | 'only' | 'custom';
 
+// The filter dialog writes every value back with its operator, so `eq.*` means the same.
+export function isAllTagsValue(value: unknown) {
+  return value === ALL_TAGS || value === `eq.${ALL_TAGS}`;
+}
+
 export function isTagFilterKey(key: string) {
   return key.replace(/\d+$/, '') === 'tag';
 }
@@ -18,7 +23,7 @@ export function getTagFilterValues(params: Record<string, any> = {}): string[] {
 }
 
 export function getBotFilterMode(tagValues: string[]): BotFilterMode {
-  const explicit = tagValues.filter(value => value !== ALL_TAGS);
+  const explicit = tagValues.filter(value => !isAllTagsValue(value));
 
   if (explicit.length) {
     return explicit.every(value => value === BOT_TAG || value === `eq.${BOT_TAG}`)

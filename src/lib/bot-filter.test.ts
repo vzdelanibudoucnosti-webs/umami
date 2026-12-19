@@ -8,6 +8,7 @@ test('bots are hidden when no tag filter is set', () => {
 
 test('tag=* includes every visit', () => {
   expect(getBotFilterMode(['*'])).toBe('all');
+  expect(getBotFilterMode(['eq.*'])).toBe('all');
 });
 
 test('a bot tag filter shows bots only', () => {
