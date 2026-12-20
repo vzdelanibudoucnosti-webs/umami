@@ -173,6 +173,8 @@ export interface FilterParams {
   compare?: string;
   excludeBounce?: boolean;
   hideBots?: boolean;
+  // Filter keys from a saved segment that matches any of them; OR-ed among themselves only.
+  segmentAnyKeys?: string[];
   match?: 'all' | 'any';
 }
 

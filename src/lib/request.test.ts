@@ -107,6 +107,53 @@ test('ignores saved segment filters that are not filter columns', async () => {
   expect(filters.browser).toBe('eq.chrome');
 });
 
+test('a match-any segment keeps its OR to its own filters', async () => {
+  getWebsiteSegmentMock.mockResolvedValue({
+    parameters: {
+      filters: [
+        { name: 'referrer', operator: 're', value: 'chatgpt' },
+        { name: 'utmSource', operator: 're', value: 'chatgpt' },
+      ],
+      match: 'any',
+    },
+  } as any);
+
+  const filters = await getQueryFilters(
+    {
+      startAt: String(+new Date('2026-09-01T00:00:00.000Z')),
+      endAt: String(+new Date('2026-09-02T00:00:00.000Z')),
+      segment: 'segment-1',
+      country: 'CZ',
+    },
+    'website-1',
+  );
+
+  expect(filters.segmentAnyKeys).toEqual(['referrer', 'utmSource']);
+  expect(filters.match).toBeUndefined();
+  expect(filters.country).toBe('CZ');
+});
+
+test('a match-any segment with a single filter needs no group', async () => {
+  getWebsiteSegmentMock.mockResolvedValue({
+    parameters: {
+      filters: [{ name: 'referrer', operator: 'eq', value: 'chatgpt.com' }],
+      match: 'any',
+    },
+  } as any);
+
+  const filters = await getQueryFilters(
+    {
+      startAt: String(+new Date('2026-09-01T00:00:00.000Z')),
+      endAt: String(+new Date('2026-09-02T00:00:00.000Z')),
+      segment: 'segment-1',
+    },
+    'website-1',
+  );
+
+  expect(filters.segmentAnyKeys).toBeUndefined();
+  expect(filters.match).toBe('any');
+});
+
 // The API accepts segments and cohorts without `filters` (e.g. created through the API or by
 // older versions), so applying one must not throw.
 test('applies a saved segment that has no filters array', async () => {

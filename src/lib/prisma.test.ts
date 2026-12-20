@@ -147,6 +147,38 @@ describe('getFilterQuery bot filter', () => {
     expect(sql).not.toMatch(/or coalesce\(website_event\.tag/);
   });
 
+  test("keeps a match-any segment's OR inside its own group", () => {
+    const sql = prisma.getFilterQuery({
+      referrer: 're.chatgpt',
+      utmSource: 're.chatgpt',
+      country: 'CZ',
+      segmentAnyKeys: ['referrer', 'utmSource'],
+    });
+
+    expect(sql).toMatch(
+      /and \(\n {2}website_event\.referrer_domain ~\* \{\{referrer\}\}\n {2}or website_event\.utm_source ~\* \{\{utmSource\}\}\n\)/,
+    );
+    expect(sql).toContain('and session.country = ANY({{country}})');
+  });
+
+  test('a match-any segment and a match-any request form two separate groups', () => {
+    const sql = prisma.getFilterQuery({
+      referrer: 're.chatgpt',
+      utmSource: 're.chatgpt',
+      country: 'CZ',
+      browser: 'chrome',
+      match: 'any',
+      segmentAnyKeys: ['referrer', 'utmSource'],
+    });
+
+    expect(sql).toContain(
+      'session.country = ANY({{country}})\n  or session.browser = ANY({{browser}})',
+    );
+    expect(sql).toContain(
+      'website_event.referrer_domain ~* {{referrer}}\n  or website_event.utm_source',
+    );
+  });
+
   test('ORs an explicit tag filter when filters match any', () => {
     const sql = prisma.getFilterQuery({ country: 'US', tag: 'eq.bot', match: 'any' });
 
