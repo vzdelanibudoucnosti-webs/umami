@@ -280,8 +280,18 @@ spodní odhad.
 AI agenti, kteří web procházejí sami (`Claude-Agent`, `Google-Agent`, ChatGPT agent), jsou
 jiná věc: tag `ai-agent` (viz Roboti a AI agenti).
 
+**Segmenty** (na všech třech webech, vytvořené přes API 20. 12. 2026):
+
+- „Z AI asistentů (proklik z ChatGPT, Gemini, Perplexity…)“: odkazující doména **nebo**
+  `utm_source` odpovídá asistentovi (regulární výraz, „kterýkoli filtr“). Fork drží to
+  „nebo“ jen uvnitř segmentu (`segmentAnyKeys` v `getQueryFilters` a `getFilterQuery`), takže
+  další filtr (např. Česko) segment zúží. V upstreamu by se s ním spojil přes „nebo“.
+- „AI agenti (prohlížejí web za uživatele)“: tag `ai-agent`.
+
+Segment vybereš v liště filtrů u přehledu, funnelů, cílů i cest.
+
 Při merge z upstreamu hlídat `or … utm_source … LLM_DOMAINS` v `getChannelMetrics`,
-`getChannelExpandedMetrics` a `revenue/getRevenueMetrics` (Postgres i ClickHouse větev).
+`getChannelExpandedMetrics` a `revenue/getRevenueMetrics` (Postgres i ClickHouse větev) a `segmentAnyKeys` v `src/lib/request.ts`, `prisma.ts` a `clickhouse.ts`.
 
 **Testy** (GitHub CI neběží, pouští se lokálně před merge):
 

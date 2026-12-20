@@ -185,10 +185,18 @@ export async function getQueryFilters(
 
       // Stored filter names are free-form, so keep only real filter columns. Otherwise a filter
       // named e.g. "timezone" would replace the validated request value on its way into SQL.
-      Object.assign(filters, getRequestFilters(filtersArrayToObject(segmentParams.filters)));
+      const segmentFilters = getRequestFilters(filtersArrayToObject(segmentParams.filters));
+
+      Object.assign(filters, segmentFilters);
       sessionPropertyFilters.push(...(segmentParams.sessionPropertyFilters ?? []));
 
-      if (segmentParams.match) {
+      // A segment that matches any of its filters keeps that OR to itself, so a filter added on
+      // top of it narrows the segment instead of being OR-ed with it (fork only).
+      if (segmentParams.match === 'any') {
+        if (Object.keys(segmentFilters).length > 1) {
+          Object.assign(filters, { segmentAnyKeys: Object.keys(segmentFilters) });
+        }
+      } else if (segmentParams.match) {
         match = segmentParams.match;
       }
     }
