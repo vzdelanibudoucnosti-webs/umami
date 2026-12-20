@@ -253,6 +253,36 @@ where s.session_id = e.session_id
 Vrácení: `update analytics.website_event set tag = null where tag = 'bot';` (žádný web
 dnes tagy z trackeru nepoužívá, `metrics?type=tag` vrací prázdno).
 
+## Návštěvy z AI asistentů (kanál `llm`)
+
+Člověk, který klikne na odkaz v odpovědi AI, je běžná návštěva. Umami ji v přehledu kanálů
+zařadí do „AI“ (`llm`) podle seznamu `LLM_DOMAINS` v `src/lib/constants.ts`. Fork navíc
+kontroluje i `utm_source`, protože ChatGPT odkazující doménu většinou nepošle a značí proklik
+jen `utm_source=chatgpt.com`; upstream je počítal jako přímé návštěvy (19. 12. 2026: 61
+návštěvníků s UTM, v kanálu AI jen 8). Naše placené kampaně (`utm_medium=paid`) zůstávají
+v placených reklamách, protože to pravidlo je dřív.
+
+Jak se asistenti identifikují (rešerše 20. 12. 2026):
+
+| Asistent | Značka prokliku | Jistota |
+|---|---|---|
+| ChatGPT | `utm_source=chatgpt.com`, odkazující doména `chatgpt.com` jen někdy; aplikace bez odkazu | OpenAI to dokumentovalo (Publishers FAQ) |
+| Perplexity | odkazující doména `www.perplexity.ai`, bez UTM | měření třetích stran |
+| Gemini | odkazující doména `gemini.google.com`; aplikace většinou bez odkazu (= přímá návštěva) | měření třetích stran |
+| Google AI Overviews, AI Mode | `google.com` stejně jako organické hledání; `googsrc=ai-uk` jen pro Británii | Google, nejde oddělit, jen v Search Console (Generative AI report) |
+| Claude | odkazující doména `claude.ai` jen někdy | měření třetích stran |
+| Copilot, Grok, DeepSeek, Mistral, Meta AI | domény v seznamu preventivně, výrobci nic nedokumentují | neověřeno |
+
+Dotaz, na který se uživatel AI ptal, žádný asistent na web neposílá. Prokliky z mobilních
+aplikací přicházejí většinou bez značky a skončí jako přímé návštěvy, takže kanál AI je
+spodní odhad.
+
+AI agenti, kteří web procházejí sami (`Claude-Agent`, `Google-Agent`, ChatGPT agent), jsou
+jiná věc: tag `ai-agent` (viz Roboti a AI agenti).
+
+Při merge z upstreamu hlídat `or … utm_source … LLM_DOMAINS` v `getChannelMetrics`,
+`getChannelExpandedMetrics` a `revenue/getRevenueMetrics` (Postgres i ClickHouse větev).
+
 **Testy** (GitHub CI neběží, pouští se lokálně před merge):
 
 ```bash

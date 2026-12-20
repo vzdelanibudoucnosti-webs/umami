@@ -120,6 +120,10 @@ describe('getChannelExpandedMetrics postgres branch', () => {
     for (const val of PAID_AD_PARAMS) {
       expect(query).toContain(`url_query ilike '%${escapeLike(val)}%'`);
     }
+    // AI assistants that strip the referrer still mark the click with utm_source.
+    for (const val of LLM_DOMAINS) {
+      expect(query).toContain(`utm_source ilike '%${escapeLike(val)}%'`);
+    }
     for (const domainList of [
       LLM_DOMAINS,
       SEARCH_DOMAINS,

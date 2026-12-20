@@ -109,6 +109,10 @@ describe('getChannelMetrics postgres branch', () => {
     for (const val of PAID_AD_PARAMS) {
       expect(query).toContain(`url_query ilike '%${escapeLike(val)}%'`);
     }
+    // AI assistants that strip the referrer still mark the click with utm_source.
+    for (const val of LLM_DOMAINS) {
+      expect(query).toContain(`utm_source ilike '%${escapeLike(val)}%'`);
+    }
     for (const val of SEARCH_DOMAINS) {
       expect(query).toContain(`referrer_domain ilike '%${escapeLike(val)}%'`);
     }
@@ -191,6 +195,9 @@ describe('getChannelMetrics clickhouse branch', () => {
     );
     expect(query).toContain(
       `multiSearchAny(lower(referrer_domain), [${LLM_DOMAINS.map(v => `'${v}'`).join(', ')}])`,
+    );
+    expect(query).toContain(
+      `multiSearchAny(lower(utm_source), [${LLM_DOMAINS.map(v => `'${v}'`).join(', ')}])`,
     );
     expect(query).toContain(
       `multiSearchAny(lower(referrer_domain), [${SEARCH_DOMAINS.map(v => `'${v}'`).join(', ')}])`,
