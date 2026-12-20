@@ -374,11 +374,17 @@ export const SEARCH_DOMAINS = [
   'yandex.',
 ];
 
+// Matched as substrings of the referrer domain and, for assistants that strip the referrer
+// (ChatGPT adds utm_source=chatgpt.com), of utm_source. See vzb-docs/umami-instance-config.md.
 export const LLM_DOMAINS = [
   'chatgpt.com',
+  'chat.deepseek.com',
+  'chat.mistral.ai',
   'claude.ai',
+  'copilot.com',
   'copilot.microsoft.com',
   'gemini.google.com',
+  'grok.com',
   'meta.ai',
   'perplexity.ai',
 ];
