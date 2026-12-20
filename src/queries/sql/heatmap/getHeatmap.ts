@@ -767,6 +767,39 @@ function omitHeatmapPathFilters(filters: QueryFilters): QueryFilters {
   ) as QueryFilters;
 }
 
+// Path filters of a match-any segment form their own OR group (see segmentAnyKeys in
+// getQueryFilters); the rest follow the request's match.
+export function joinHeatmapPathClauses(
+  filters: QueryFilters,
+  pathFilters: ReturnType<typeof getHeatmapPathFilters>,
+  clauses: string[],
+) {
+  const segmentAnyKeys = filters.segmentAnyKeys ?? [];
+  const segmentClauses: string[] = [];
+  const otherClauses: string[] = [];
+
+  pathFilters.forEach(({ paramName, name }, i) => {
+    if (!clauses[i]) return;
+    (segmentAnyKeys.includes(paramName ?? name) ? segmentClauses : otherClauses).push(clauses[i]);
+  });
+
+  const parts: string[] = [];
+
+  if (otherClauses.length) {
+    parts.push(
+      filters.match === 'any'
+        ? `and (\n        ${otherClauses.join('\n        or ')}\n      )`
+        : `and ${otherClauses.join('\n      and ')}`,
+    );
+  }
+
+  if (segmentClauses.length) {
+    parts.push(`and (\n        ${segmentClauses.join('\n        or ')}\n      )`);
+  }
+
+  return parts.join('\n      ');
+}
+
 function getRelationalHeatmapPathFilterContext(filters: QueryFilters) {
   const pathFilters = getHeatmapPathFilters(filters);
 
@@ -811,18 +844,8 @@ function getRelationalHeatmapPathFilterContext(filters: QueryFilters) {
     }),
   );
 
-  const joinedClauses =
-    filters.match === 'any'
-      ? clauses.filter(Boolean).join('\n        or ')
-      : clauses.filter(Boolean).join('\n      and ');
-
   return {
-    filterQuery:
-      filters.match === 'any'
-        ? `and (\n        ${joinedClauses}\n      )`
-        : clauses.length
-          ? `and ${joinedClauses}`
-          : '',
+    filterQuery: joinHeatmapPathClauses(filters, pathFilters, clauses),
     queryParams,
   };
 }
@@ -867,18 +890,8 @@ function getClickhouseHeatmapPathFilterContext(filters: QueryFilters) {
     }),
   );
 
-  const joinedClauses =
-    filters.match === 'any'
-      ? clauses.filter(Boolean).join('\n        or ')
-      : clauses.filter(Boolean).join('\n      and ');
-
   return {
-    filterQuery:
-      filters.match === 'any'
-        ? `and (\n        ${joinedClauses}\n      )`
-        : clauses.length
-          ? `and ${joinedClauses}`
-          : '',
+    filterQuery: joinHeatmapPathClauses(filters, pathFilters, clauses),
     queryParams,
   };
 }

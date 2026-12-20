@@ -192,8 +192,10 @@ export async function getQueryFilters(
 
       // A segment that matches any of its filters keeps that OR to itself, so a filter added on
       // top of it narrows the segment instead of being OR-ed with it (fork only).
-      if (segmentParams.match === 'any' && Object.keys(segmentFilters).length > 1) {
-        Object.assign(filters, { segmentAnyKeys: Object.keys(segmentFilters) });
+      if (segmentParams.match === 'any') {
+        if (Object.keys(segmentFilters).length > 1) {
+          Object.assign(filters, { segmentAnyKeys: Object.keys(segmentFilters) });
+        }
       } else if (segmentParams.match) {
         match = segmentParams.match;
       }

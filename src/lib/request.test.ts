@@ -146,12 +146,14 @@ test('a match-any segment with a single filter needs no group', async () => {
       startAt: String(+new Date('2026-09-01T00:00:00.000Z')),
       endAt: String(+new Date('2026-09-02T00:00:00.000Z')),
       segment: 'segment-1',
+      country: 'CZ',
     },
     'website-1',
   );
 
   expect(filters.segmentAnyKeys).toBeUndefined();
-  expect(filters.match).toBe('any');
+  expect(filters.match).toBeUndefined();
+  expect(filters.country).toBe('CZ');
 });
 
 // The API accepts segments and cohorts without `filters` (e.g. created through the API or by
