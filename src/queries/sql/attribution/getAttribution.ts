@@ -32,6 +32,53 @@ export async function getAttribution(
   });
 }
 
+// Links inside our own site and transactional mail: they never take the credit from the campaign that brought the visitor.
+// Keep in step with INTERNAL_SOURCES and INTERNAL_MEDIUMS in lib/utmParams.ts of the web.
+const INTERNAL_UTM_SOURCES = [
+  'cta',
+  'registration_email',
+  'ai-chatbot',
+  'link',
+  'registration',
+  'email',
+  'download_pdf_voucher_link',
+];
+const INTERNAL_UTM_MEDIUMS = ['lead-assistant', 'chat', 'button'];
+const PAID_UTM_MEDIUMS = [
+  'cpc',
+  'ppc',
+  'cpv',
+  'cpm',
+  'paid',
+  'paid_social',
+  'paidsocial',
+  'paid-social',
+  'display',
+  'ads',
+  'ad',
+];
+
+const toSqlList = (values: string[]) => values.map(value => `'${value}'`).join(', ');
+
+// These click ids have no column of their own, only url_query keeps them
+const hasParam = (...names: string[]) =>
+  `coalesce(url_query, '') ~ '(^|&)(${names.join('|')})=[^&]'`;
+
+const IS_PAID = `lower(coalesce(utm_medium, '')) in (${toSqlList(PAID_UTM_MEDIUMS)})`;
+
+const TOUCH_RANK = `case
+            when lower(coalesce(we.utm_source, '')) in (${toSqlList(INTERNAL_UTM_SOURCES)})
+              or lower(coalesce(we.utm_medium, '')) in (${toSqlList(INTERNAL_UTM_MEDIUMS)}) then 0
+            when concat(we.utm_source, we.utm_medium, we.utm_campaign) != ''
+              or concat(we.gclid, we.fbclid, we.msclkid, we.ttclid, we.li_fat_id, we.twclid) != ''
+              or ${hasParam('gbraid', 'wbraid', 'sznclid', 'oppref')} then 2
+            when coalesce(we.referrer_domain, '') != ''
+              and we.referrer_domain != regexp_replace(we.hostname, '^www.', '')
+              and we.referrer_domain not like '%.' || regexp_replace(we.hostname, '^www.', '')
+              and we.referrer_domain !~ '(^|[.])comgate[.]' then 1
+            else 0
+          end`;
+
 async function relationalQuery(
   websiteId: string,
   parameters: AttributionParameters,
@@ -61,27 +108,24 @@ async function relationalQuery(
           ${filterQuery}
         group by 1),`;
 
+  // Last click: the last campaign touch wins, then the last foreign referrer, then any event. The converting event
+  // counts too, a server-side conversion carries the campaign itself. Without the ranking the winner is nearly always
+  // an internal page view, because that is what precedes a conversion.
   function getModelQuery(model: string) {
-    return model === 'first-click'
-      ? `\n
-    model AS (select e.session_id,
-        min(we.created_at) created_at
+    const isFirstClick = model === 'first-click';
+
+    return `\n
+    model AS (select distinct on (e.session_id)
+        e.session_id,
+        we.event_id
     from events e
     join website_event we
     on we.session_id = e.session_id
     where we.website_id = {{websiteId::uuid}}
           and we.created_at between {{startDate}} and {{endDate}}
-    group by e.session_id)`
-      : `\n
-    model AS (select e.session_id,
-        max(we.created_at) created_at
-    from events e
-    join website_event we
-    on we.session_id = e.session_id
-    where we.website_id = {{websiteId::uuid}}
-          and we.created_at between {{startDate}} and {{endDate}}
-          and we.created_at < e.max_dt
-    group by e.session_id)`;
+          ${isFirstClick ? '' : 'and we.created_at <= e.max_dt'}
+    order by e.session_id,
+          ${isFirstClick ? 'we.created_at' : `${TOUCH_RANK} desc, we.created_at desc`})`;
   }
 
   function getUTMQuery(utmColumn: string) {
@@ -91,8 +135,7 @@ async function relationalQuery(
         count(distinct we.session_id) as "value"
     from model m
     join website_event we
-    on we.created_at = m.created_at
-        and we.session_id = m.session_id
+    on we.event_id = m.event_id
     where we.website_id = {{websiteId::uuid}}
           and we.created_at between {{startDate}} and {{endDate}}
           and we.${utmColumn} != ''
@@ -109,8 +152,7 @@ async function relationalQuery(
         count(distinct we.session_id) value
     from model m
     join website_event we
-    on we.created_at = m.created_at
-        and we.session_id = m.session_id
+    on we.event_id = m.event_id
     join session s
     on s.session_id = m.session_id
     where we.website_id = {{websiteId::uuid}}
@@ -126,19 +168,23 @@ async function relationalQuery(
       `
     WITH results AS (
     select case
-            when coalesce(gclid, '') != '' then 'Google Ads'
+            when coalesce(gclid, '') != '' or ${hasParam('gbraid', 'wbraid')} then 'Google Ads'
             when coalesce(fbclid, '') != '' then 'Facebook / Meta'
             when coalesce(msclkid, '') != '' then 'Microsoft Ads'
+            when ${hasParam('sznclid')}
+              or (${IS_PAID} and lower(utm_source) in ('seznam', 'sklik')) then 'Sklik'
+            when ${hasParam('oppref')} then 'ChatGPT Ads'
             when coalesce(ttclid, '') != '' then 'TikTok Ads'
             when coalesce(li_fat_id, '') != '' then 'LinkedIn Ads'
             when coalesce(twclid, '') != '' then 'Twitter Ads (X)'
+            when ${IS_PAID} and lower(utm_source) in ('google', 'youtube') then 'Google Ads'
+            when ${IS_PAID} and lower(utm_source) in ('meta', 'facebook', 'instagram', 'fb', 'ig') then 'Facebook / Meta'
             else ''
           end as "name",
         count(distinct we.session_id) as "value"
     from model m
     join website_event we
-    on we.created_at = m.created_at
-        and we.session_id = m.session_id
+    on we.event_id = m.event_id
     where we.website_id = {{websiteId::uuid}}
           and we.created_at between {{startDate}} and {{endDate}}
     group by 1

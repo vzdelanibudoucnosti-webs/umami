@@ -417,19 +417,23 @@ export const PAID_AD_PARAMS = [
   'aid=',
   'dclid=',
   'epik=',
+  'gbraid=',
   'gclid=',
   'li_fat_id=',
   'msclkid=',
   'ob_click_id=',
+  'oppref=',
   'pc_id=',
   'rdt_cid=',
   'scid=',
+  'sznclid=',
   'ttclid=',
   'twclid=',
   'utm_medium=cpc',
   'utm_medium=paid',
   'utm_medium=paid_social',
   'utm_source=google',
+  'wbraid=',
 ];
 
 export const GROUPED_DOMAINS = [
