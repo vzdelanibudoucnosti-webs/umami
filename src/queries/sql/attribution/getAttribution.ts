@@ -66,16 +66,20 @@ const hasParam = (...names: string[]) =>
 
 const IS_PAID = `lower(coalesce(utm_medium, '')) in (${toSqlList(PAID_UTM_MEDIUMS)})`;
 
+// Not our own domain, its subdomain or parent, nor the payment gateway the visitor returns from
+const IS_FOREIGN_REFERRER = `we.referrer_domain != ''
+          and we.referrer_domain != regexp_replace(we.hostname, '^www.', '')
+          and we.referrer_domain not like '%.' || regexp_replace(we.hostname, '^www.', '')
+          and regexp_replace(we.hostname, '^www.', '') not like '%.' || we.referrer_domain
+          and we.referrer_domain !~ '(^|[.])comgate[.]'`;
+
 const TOUCH_RANK = `case
             when lower(coalesce(we.utm_source, '')) in (${toSqlList(INTERNAL_UTM_SOURCES)})
               or lower(coalesce(we.utm_medium, '')) in (${toSqlList(INTERNAL_UTM_MEDIUMS)}) then 0
             when concat(we.utm_source, we.utm_medium, we.utm_campaign) != ''
               or concat(we.gclid, we.fbclid, we.msclkid, we.ttclid, we.li_fat_id, we.twclid) != ''
-              or ${hasParam('gbraid', 'wbraid', 'sznclid', 'oppref')} then 2
-            when coalesce(we.referrer_domain, '') != ''
-              and we.referrer_domain != regexp_replace(we.hostname, '^www.', '')
-              and we.referrer_domain not like '%.' || regexp_replace(we.hostname, '^www.', '')
-              and we.referrer_domain !~ '(^|[.])comgate[.]' then 1
+              or ${hasParam('gbraid', 'wbraid', 'gad_campaignid', 'sznclid', 'oppref')} then 2
+            when ${IS_FOREIGN_REFERRER} then 1
             else 0
           end`;
 
@@ -157,8 +161,7 @@ async function relationalQuery(
     on s.session_id = m.session_id
     where we.website_id = {{websiteId::uuid}}
           and we.created_at between {{startDate}} and {{endDate}}
-          and we.referrer_domain != regexp_replace(we.hostname, '^www.', '')
-          and we.referrer_domain != ''
+          and ${IS_FOREIGN_REFERRER}
     group by 1
     order by 2 desc
     limit 20`,
@@ -168,7 +171,7 @@ async function relationalQuery(
       `
     WITH results AS (
     select case
-            when coalesce(gclid, '') != '' or ${hasParam('gbraid', 'wbraid')} then 'Google Ads'
+            when coalesce(gclid, '') != '' or ${hasParam('gbraid', 'wbraid', 'gad_campaignid')} then 'Google Ads'
             when coalesce(fbclid, '') != '' then 'Facebook / Meta'
             when coalesce(msclkid, '') != '' then 'Microsoft Ads'
             when ${hasParam('sznclid')}

@@ -417,6 +417,7 @@ export const PAID_AD_PARAMS = [
   'aid=',
   'dclid=',
   'epik=',
+  'gad_campaignid=',
   'gbraid=',
   'gclid=',
   'li_fat_id=',

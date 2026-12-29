@@ -120,13 +120,22 @@ describe('getAttribution postgres branch', () => {
     expect(referrerQuery).toContain("'registration_email'");
   });
 
+  test('the payment gateway and our own domains are neither ranked nor reported as referrers', async () => {
+    await getAttribution('website-1', parameters, {});
+
+    const query = prismaRawQuery.mock.calls[0][0] as string;
+    // once in the ranking, once in the referrer report
+    expect(query.split("we.referrer_domain !~ '(^|[.])comgate[.]'")).toHaveLength(3);
+    expect(query.split("not like '%.' || we.referrer_domain")).toHaveLength(3);
+  });
+
   test('paid ads know Sklik, ChatGPT and iOS clicks from Google', async () => {
     await getAttribution('website-1', parameters, {});
 
     const query = prismaRawQuery.mock.calls[0][0] as string;
     expect(query).toContain("then 'Sklik'");
     expect(query).toContain("then 'ChatGPT Ads'");
-    expect(query).toContain('(gbraid|wbraid)=');
+    expect(query).toContain('(gbraid|wbraid|gad_campaignid)=');
   });
 
   test('returns the shaped attribution result object', async () => {
