@@ -98,24 +98,44 @@ describe('getAttribution postgres branch', () => {
     expect(prismaParseFilters).toHaveBeenCalledWith(expect.objectContaining({ eventType: 2 }));
   });
 
-  test('first-click model uses min(created_at) with no upper-bound clause', async () => {
+  test('first-click model takes the earliest event with no upper-bound clause', async () => {
     await getAttribution('website-1', { ...parameters, model: 'first-click' }, {});
 
     const referrerQuery = prismaRawQuery.mock.calls
       .map(c => c[0] as string)
       .find(q => q.includes('we.referrer_domain') && q.includes('model AS'));
-    expect(referrerQuery).toContain('min(we.created_at) created_at');
-    expect(referrerQuery).not.toContain('and we.created_at < e.max_dt');
+    expect(referrerQuery).toMatch(/order by e\.session_id,\s+we\.created_at\)/);
+    expect(referrerQuery).not.toContain('e.max_dt\n');
   });
 
-  test('last-click model uses max(created_at) bounded by e.max_dt', async () => {
+  test('last-click model ranks campaign touches first, up to and including the conversion', async () => {
     await getAttribution('website-1', { ...parameters, model: 'last-click' }, {});
 
     const referrerQuery = prismaRawQuery.mock.calls
       .map(c => c[0] as string)
       .find(q => q.includes('we.referrer_domain') && q.includes('model AS'));
-    expect(referrerQuery).toContain('max(we.created_at) created_at');
-    expect(referrerQuery).toContain('and we.created_at < e.max_dt');
+    expect(referrerQuery).toContain('and we.created_at <= e.max_dt');
+    expect(referrerQuery).toMatch(/then 2[\s\S]+then 1[\s\S]+end desc, we\.created_at desc/);
+    // our own links and mail never beat a campaign
+    expect(referrerQuery).toContain("'registration_email'");
+  });
+
+  test('the payment gateway and our own domains are neither ranked nor reported as referrers', async () => {
+    await getAttribution('website-1', parameters, {});
+
+    const query = prismaRawQuery.mock.calls[0][0] as string;
+    // once in the ranking, once in the referrer report
+    expect(query.split("we.referrer_domain !~ '(^|[.])comgate[.]'")).toHaveLength(3);
+    expect(query.split("not like '%.' || we.referrer_domain")).toHaveLength(3);
+  });
+
+  test('paid ads know Sklik, ChatGPT and iOS clicks from Google', async () => {
+    await getAttribution('website-1', parameters, {});
+
+    const query = prismaRawQuery.mock.calls[0][0] as string;
+    expect(query).toContain("then 'Sklik'");
+    expect(query).toContain("then 'ChatGPT Ads'");
+    expect(query).toContain('(gbraid|wbraid|gad_campaignid)=');
   });
 
   test('returns the shaped attribution result object', async () => {
